@@ -1,6 +1,19 @@
 # Dọn đĩa
 
-Ứng dụng WPF tiếng Việt của bản fork, sử dụng lệnh dọn dẹp tiêu chuẩn của Mole CLI (Windows).
+Ứng dụng WPF tiếng Việt của bản fork, dùng các công cụ của Mole CLI (Windows).
+
+| Mục | Thao tác |
+| --- | --- |
+| Dọn tệp | Xem trước, dọn và sửa danh sách đường dẫn bảo vệ. |
+| Gỡ ứng dụng | Chọn một ứng dụng, xem phương thức gỡ và xác nhận. |
+| Tối ưu Windows | Xem trước rồi chạy các tác vụ bảo trì với quyền hiện tại. |
+| Phân tích dung lượng | Chọn thư mục hoặc ổ đĩa để xem dung lượng từng mục và các tệp lớn. |
+| Theo dõi hệ thống | Xem CPU, RAM, mạng, ổ đĩa và tiến trình cho đến khi nhấn Dừng theo dõi. |
+| Dọn dự án | Chọn dự án, xem các thư mục có thể dọn và xác nhận. Có thể sửa thư mục quét. |
+| Lịch sử | Đọc các thao tác gần đây từ nhật ký CLI. |
+| Quản lý CLI | Xem phiên bản, trợ giúp, cập nhật hoặc gỡ bản cài riêng tại `%LOCALAPPDATA%\Programs\mole-cli`. |
+
+Phân tích dung lượng và theo dõi hệ thống dùng hai công cụ Go của dự án. Để tự build chúng trong bản clone, chạy `go build -o bin/analyze.exe ./cmd/analyze` và `go build -o bin/status.exe ./cmd/status` từ thư mục gốc.
 
 ## Chạy trên Windows
 

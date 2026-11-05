@@ -1535,6 +1535,7 @@ function Main {
 # Run main. An app still installed or failed exits 1; the explicit 0 keeps a
 # vendor uninstaller's exit code from becoming Mole's.
 $script:MoleUninstallIncomplete = $false
+if ($MyInvocation.InvocationName -eq '.') { return }
 try { Main } finally { Stop-Spinner }
 if ($script:MoleUninstallIncomplete) { exit 1 }
 exit 0

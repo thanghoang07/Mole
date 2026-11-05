@@ -763,4 +763,5 @@ function Main {
 }
 
 # Run main
+if ($MyInvocation.InvocationName -eq '.') { return }
 try { Main } finally { Stop-Spinner }
