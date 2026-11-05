@@ -151,6 +151,12 @@ Describe "install.ps1 -Uninstall" {
         $nested = @(Get-MoleInstallNestedFiles)
         $roots = @($nested | ForEach-Object { ($_ -split '\\')[0] } | Select-Object -Unique)
         foreach ($entry in @(Get-ChildItem -LiteralPath $script:WindowsDir -Force)) {
+            # The fork's independent desktop project is outside the CLI install inventory.
+            if ($entry.PSIsContainer -and $entry.Name -eq "desktop") {
+                $known | Should -Not -Contain $entry.Name
+                $roots | Should -Not -Contain $entry.Name
+                continue
+            }
             ($known -contains $entry.Name -or $roots -contains $entry.Name) | Should -BeTrue -Because "$($entry.Name) must be removable by mo remove"
         }
         foreach ($root in $roots) {
