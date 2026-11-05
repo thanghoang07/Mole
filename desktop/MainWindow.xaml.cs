@@ -12,7 +12,24 @@ namespace DonDia;
 public partial class MainWindow : Window
 {
     private bool busy;
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            long total = drive.TotalSize;
+            long free = drive.AvailableFreeSpace;
+            const double gib = 1024d * 1024 * 1024;
+            DiskInfo.Text = $"{drive.Name}   {free / gib:N1} GiB trống trên {total / gib:N1} GiB";
+            DiskUsage.Value = 100d * (total - free) / total;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            DiskInfo.Text = "Chưa đọc được dung lượng ổ đĩa.";
+            DiskUsage.Visibility = Visibility.Collapsed;
+        }
+    }
 
     private async void ScanClick(object sender, RoutedEventArgs e) => await RunAsync(preview: true);
 
@@ -30,7 +47,9 @@ public partial class MainWindow : Window
         if (busy) return;
         busy = true;
         Scan.IsEnabled = Clean.IsEnabled = false;
-        Log.Clear();
+        Overview.Visibility = Visibility.Collapsed;
+        Log.Visibility = Visibility.Visible;
+        Log.Text = "Đang khởi động Mole CLI…" + Environment.NewLine;
         Status.Text = preview ? "Đang quét…" : "Đang dọn dẹp…";
         try
         {
@@ -56,12 +75,17 @@ public partial class MainWindow : Window
                 (preview ? " --dry-run" : "") + "; exit $LASTEXITCODE");
             if (preview) start.Environment["MOLE_DRY_RUN"] = "1";
             using var process = Process.Start(start) ?? throw new IOException("Không thể mở PowerShell.");
-            var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
+            string? line;
+            while ((line = await process.StandardOutput.ReadLineAsync()) != null)
+            {
+                Log.AppendText(Regex.Replace(line, @"\x1b\[[0-?]*[ -/]*[@-~]", "") + Environment.NewLine);
+                Log.ScrollToEnd();
+            }
             await process.WaitForExitAsync();
             var errors = await stderr;
-            var report = Regex.Replace(await stdout, @"\x1b\[[0-?]*[ -/]*[@-~]", "");
-            Log.Text = (report + Environment.NewLine + errors).Trim();
+            var report = Log.Text;
+            Log.AppendText(errors);
             Log.ScrollToEnd();
             bool ok = process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors)
                 && !report.Contains("Cleanup error:", StringComparison.OrdinalIgnoreCase)

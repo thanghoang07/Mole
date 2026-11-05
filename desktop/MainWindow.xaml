@@ -8,7 +8,15 @@
    <Button Name="Scan" Click="ScanClick" Padding="20,8" Background="#155642" Foreground="White" Content="Quét xem trước"/>
    <Button Name="Clean" Click="CleanClick" Padding="20,8" Margin="10,0,0,0" IsEnabled="False" Content="Dọn dẹp…"/>
   </StackPanel>
-  <TextBox Grid.Row="3" Name="Log" AutomationProperties.Name="Kết quả từ Mole CLI" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="12" FontFamily="Consolas" FontSize="13"/>
+  <Border Grid.Row="3" Name="Overview" Background="#E5F1EA" CornerRadius="8" Padding="24">
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Text="Ổ đĩa Windows" FontWeight="SemiBold" FontSize="18" Foreground="#16382F"/>
+    <TextBlock Name="DiskInfo" Text="Đang đọc dung lượng ổ đĩa…" Margin="0,8,0,18" FontSize="24" TextWrapping="Wrap" Foreground="#16382F"/>
+    <ProgressBar Name="DiskUsage" Height="8" Foreground="#267252" Background="#C8DAD0" AutomationProperties.Name="Tỷ lệ dung lượng đã sử dụng"/>
+    <TextBlock Text="Chọn Quét xem trước để ước tính dung lượng có thể dọn." Margin="0,18,0,0" TextWrapping="Wrap" Foreground="#244639"/>
+   </StackPanel>
+  </Border>
+  <TextBox Grid.Row="3" Name="Log" Visibility="Collapsed" AutomationProperties.Name="Kết quả từ Mole CLI" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="12" FontFamily="Consolas" FontSize="13"/>
   <TextBlock Grid.Row="4" Name="Status" Margin="0,12,0,0" TextWrapping="Wrap" Text="Sẵn sàng quét."/>
  </Grid>
 </Window>
