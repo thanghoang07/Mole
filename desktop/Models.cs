@@ -34,6 +34,26 @@ public sealed class AppItem
     public required string Method { get; init; }
 }
 
+/// <summary>One previewed clean row the user can keep or clean; Id is the CLI's "Section > Label" key.</summary>
+public sealed class CleanGroup : ObservableObject
+{
+    private bool isSelected = true;
+
+    public CleanGroup(string id, string section, string label, long sizeBytes, int items, bool owner)
+    {
+        Id = id; Section = section; Label = label; SizeBytes = sizeBytes; Items = items; Owner = owner;
+    }
+
+    public string Id { get; }
+    public string Section { get; }
+    public string Label { get; }
+    public long SizeBytes { get; }
+    public int Items { get; }
+    public bool Owner { get; }
+    public string Detail => Owner ? "Dọn bằng lệnh của chính công cụ" : $"{Format.Bytes(SizeBytes)} · {Items} mục";
+    public bool IsSelected { get => isSelected; set => Set(ref isSelected, value); }
+}
+
 public sealed class ArtifactItem
 {
     public required string FullPath { get; init; }

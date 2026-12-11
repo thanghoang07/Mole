@@ -56,6 +56,28 @@ internal static class CliOutcome
         }
     }
 
+    /// <summary>The previewed clean groups (summary.groups) from a result line; empty when absent or unreadable.</summary>
+    public static System.Collections.Generic.List<CleanGroup> CleanGroups(string resultLine)
+    {
+        const string marker = "===RESULT===";
+        if (!resultLine.StartsWith(marker, StringComparison.Ordinal)) return new();
+        try
+        {
+            using var document = JsonDocument.Parse(resultLine.Substring(marker.Length));
+            if (!document.RootElement.TryObject("summary", out var summary) ||
+                !summary.TryGetProperty("groups", out var groups)) return new();
+            return groups.AsList()
+                .Where(g => g.ValueKind == JsonValueKind.Object && g.Str("id").Length > 0)
+                .Select(g => new CleanGroup(g.Str("id"), g.Str("section"), g.Str("label"),
+                    g.Long("size_bytes"), (int)g.Long("items"), g.IsTrue("owner")))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return new();
+        }
+    }
+
     /// <summary>"1.87GB · 133 mục" from clean's summary block, or null when it printed no totals.</summary>
     public static string? ExtractCleanTotals(string log)
     {

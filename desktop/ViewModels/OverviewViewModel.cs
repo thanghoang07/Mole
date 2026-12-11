@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
+using System.Linq;
+using System.Windows.Data;
 using System.Windows;
 using System.Windows.Media;
 
 namespace DonDia;
 
-/// <summary>The clean page hub: system drive usage and the two-step clean buttons.</summary>
+/// <summary>The clean page hub: system drive usage, the previewed groups to choose from and the two-step buttons.</summary>
 public sealed class OverviewViewModel : PageViewModel
 {
     private const string DefaultHint = "Quy trình 2 bước an toàn: quét xem trước rồi mới mở khóa nút Dọn dẹp.";
@@ -25,7 +30,12 @@ public sealed class OverviewViewModel : PageViewModel
     public OverviewViewModel(IAppHost host) : base(host)
     {
         ScanCommand = Command(() => _ = Host.RunLoggedAsync(ToolCommand.Clean), () => !Gate.IsBusy);
-        CleanCommand = Command(() => _ = Host.RunApplyAsync(ToolCommand.Clean), () => previewReady && !Gate.IsBusy);
+        CleanCommand = Command(() => _ = Host.RunApplyAsync(ToolCommand.Clean), () => previewReady && HasSelection && !Gate.IsBusy);
+        SelectAllCommand = Command(() => SetAll(true), () => Groups.Count > 0 && !Gate.IsBusy);
+        SelectNoneCommand = Command(() => SetAll(false), () => Groups.Count > 0 && !Gate.IsBusy);
+        ShowLogCommand = Command(() => Host.ToggleLog());
+        GroupsView = CollectionViewSource.GetDefaultView(Groups);
+        GroupsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(CleanGroup.Section)));
         ProtectCommand = Command(() => _ = Host.RunLoggedAsync(ToolCommand.Protect), () => !Gate.IsBusy);
         RefreshDiskCommand = Command(() =>
         {
@@ -38,6 +48,26 @@ public sealed class OverviewViewModel : PageViewModel
     public RelayCommand CleanCommand { get; }
     public RelayCommand ProtectCommand { get; }
     public RelayCommand RefreshDiskCommand { get; }
+    public RelayCommand SelectAllCommand { get; }
+    public RelayCommand SelectNoneCommand { get; }
+    public RelayCommand ShowLogCommand { get; }
+
+    /// <summary>The last successful preview's groups; empty until one finishes.</summary>
+    public ObservableCollection<CleanGroup> Groups { get; } = new();
+    public ICollectionView GroupsView { get; }
+    public bool HasGroups => Groups.Count > 0;
+    public bool HasSelection => Groups.Any(g => g.IsSelected);
+    public IReadOnlyList<string> SelectedIds => Groups.Where(g => g.IsSelected).Select(g => g.Id).ToList();
+
+    public string SelectionText
+    {
+        get
+        {
+            var chosen = Groups.Where(g => g.IsSelected).ToList();
+            var bytes = chosen.Where(g => !g.Owner).Sum(g => g.SizeBytes);
+            return $"Đã chọn {chosen.Count}/{Groups.Count} nhóm · khoảng {Format.Bytes(bytes)}";
+        }
+    }
     public override System.Windows.Input.ICommand RefreshShortcut => RefreshDiskCommand;
 
     public string StepHint { get => stepHint; private set => Set(ref stepHint, value); }
@@ -58,17 +88,40 @@ public sealed class OverviewViewModel : PageViewModel
         base.OnActivated();
     }
 
-    /// <summary>null: not previewed yet; true/false: the last preview's outcome.</summary>
-    public void SetPreviewResult(bool? ok, string? totals = null)
+    /// <summary>null: not previewed yet; true/false: the last preview's outcome, with its groups.</summary>
+    public void SetPreviewResult(bool? ok, string? totals = null, IEnumerable<CleanGroup>? groups = null)
     {
+        foreach (var old in Groups) old.PropertyChanged -= OnGroupChanged;
+        Groups.Clear();
+        if (ok == true && groups != null)
+            foreach (var group in groups)
+            {
+                group.PropertyChanged += OnGroupChanged;
+                Groups.Add(group);
+            }
+        Raise(nameof(HasGroups));
+        Raise(nameof(SelectionText));
         previewReady = ok == true;
         StepHint = ok switch
         {
-            true when totals != null => $"Có thể giải phóng {totals}. Nhấn 'Bước 2 · Dọn dẹp…' để thực thi.",
-            true => "Đã xem trước xong. Nhấn 'Bước 2 · Dọn dẹp…' để thực thi.",
+            true when Groups.Count == 0 => "Không có mục nào cần dọn.",
+            true when totals != null => $"Có thể giải phóng {totals}. Chọn các nhóm muốn dọn rồi nhấn 'Bước 2 · Dọn dẹp…'.",
+            true => "Đã xem trước xong. Chọn các nhóm muốn dọn rồi nhấn 'Bước 2 · Dọn dẹp…'.",
             false => "Chưa đủ điều kiện mở khóa bước 2. Xem nhật ký chi tiết.",
             null => DefaultHint
         };
+        RefreshCommands();
+    }
+
+    private void SetAll(bool selected)
+    {
+        foreach (var group in Groups) group.IsSelected = selected;
+    }
+
+    private void OnGroupChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(CleanGroup.IsSelected)) return;
+        Raise(nameof(SelectionText));
         RefreshCommands();
     }
 

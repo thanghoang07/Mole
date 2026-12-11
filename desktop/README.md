@@ -76,6 +76,8 @@ CLI hỗ trợ kết quả JSON phiên bản 1 qua các lệnh sau:
 
 Kết quả gồm `schema_version`, `command`, `dry_run`, `status`, `summary`, `errors` và `messages`. `status` có ba giá trị `complete`, `partial`, `failed`. Hãy kiểm tra trường này ngay cả khi mã thoát là 0. JSON là kết quả cuối cùng sau khi tác vụ kết thúc.
 
+`summary.groups` của clean liệt kê từng nhóm đã xem trước (`id` dạng `Mục > Nhóm`, dung lượng, số mục). `clean --selection <tệp.json>` nhận một mảng JSON các `id` đó và chỉ xóa những nhóm có trong mảng. Nhóm không có trong mảng, kể cả nhóm mới xuất hiện sau lần xem trước, được giữ nguyên. Tệp không đọc được hoặc sai định dạng thì không chạy gì. Tab Dọn tệp dùng cơ chế này: bước 1 hiện danh sách nhóm để chọn, bước 2 quét lại và chỉ dọn các nhóm đã chọn.
+
 `summary.retained` của clean đếm những lần các ứng viên bị giữ lại tại các bước kiểm tra đã ghi nhận, theo lý do. Một ứng viên có thể là cả thư mục. Khi một bước clean phát sinh lỗi, `summary.failed_stage` nêu bước đó, và các bước phía sau sẽ chưa chạy.
 
 Purge JSON yêu cầu chế độ xem trước. `summary.scan_issues` liệt kê những vị trí chưa quét đầy đủ do giới hạn thời gian, độ sâu, quyền đọc hoặc thông tin tiến trình. Bạn có thể thêm trực tiếp thư mục sâu vào danh sách đường dẫn quét. Optimize JSON chạy theo quyền hiện tại và chỉ thêm SFC khi có quyền quản trị cùng cờ `--IncludeSfc`.

@@ -207,7 +207,11 @@ switch ($Task) {
         exit $LASTEXITCODE
     }
     'clean' { Write-StructuredResult (& .\mole.ps1 clean --dry-run --json) }
-    'clean-apply' { Write-StructuredResult (& .\mole.ps1 clean --json) }
+    'clean-apply' {
+        # Step 2 always carries the checked preview groups; without them nothing runs.
+        if ([string]::IsNullOrWhiteSpace($Target) -or !(Test-Path -LiteralPath $Target -PathType Leaf)) { throw 'Chưa chọn nhóm cần dọn.' }
+        Write-StructuredResult (& .\mole.ps1 clean --json --selection $Target)
+    }
     'protect' { & .\mole.ps1 clean --whitelist }
     'paths' { & .\mole.ps1 purge --paths }
     'optimize' { Write-StructuredResult (& .\mole.ps1 optimize --dry-run --json) }

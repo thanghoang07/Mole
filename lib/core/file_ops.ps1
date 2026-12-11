@@ -638,6 +638,8 @@ function Remove-SafeItem {
         [scriptblock]$Guard = $null
     )
     
+    if (-not (Test-MoleCleanSelected $(if ($Description) { $Description } else { Split-Path -Leaf $Path }))) { return $false }
+
     # Validate path safety. One whitelist read serves this item's whole tree.
     $whitelistState = Get-WhitelistState
     if (-not (Test-SafePath -Path $Path -WhitelistState $whitelistState)) {
@@ -691,6 +693,7 @@ function Remove-SafeItem {
         $script:TotalItems++
         $name = if ($Description) { $Description } else { Split-Path -Leaf $Path }
         Write-DryRun "$name $($script:Colors.Yellow)($sizeHuman dry)$($script:Colors.NC)"
+        Register-MoleCleanGroup -Label $name -Bytes $(if ($Recycle) { 0 } else { $size }) -Items 1
         Add-DryRunListEntries -Description $name -Paths @($Path)
         Set-SectionActivity
         return $true
@@ -757,6 +760,8 @@ function Remove-SafeItems {
         [scriptblock]$CanRemove = $null
     )
     
+    if (-not (Test-MoleCleanSelected $Description)) { return }
+
     $totalSize = 0
     $removedCount = 0
     $failedCount = 0
@@ -873,6 +878,7 @@ function Remove-SafeItems {
         }
         if ($script:MoleDryRunMode) {
             Write-DryRun "$Description $($script:Colors.Yellow)($removedCount $noun, $sizeHuman dry)$($script:Colors.NC)"
+            Register-MoleCleanGroup -Label $Description -Bytes $totalSize -Items $removedCount
             Add-DryRunListEntries -Description $Description -Paths $dryRunPaths.ToArray()
         }
         else {
@@ -880,6 +886,40 @@ function Remove-SafeItems {
         }
         Set-SectionActivity
     }
+}
+
+# Clean groups: one per previewed row, keyed "Section > Label". A selection
+# (set only by clean --selection) restricts removal to the listed keys, so a
+# group that was not previewed and chosen is kept.
+$script:MoleCleanSelection = $null
+$script:MoleCleanGroups = [ordered]@{}
+
+function Get-MoleCleanGroupKey {
+    param([string]$Label)
+    $section = if ((Test-Path variable:script:CurrentSection) -and $script:CurrentSection.Name) { [string]$script:CurrentSection.Name } else { '' }
+    return "$section > $Label"
+}
+
+function Test-MoleCleanSelected {
+    param([string]$Label)
+    if ($null -eq $script:MoleCleanSelection) { return $true }
+    if ($script:MoleCleanSelection.Contains((Get-MoleCleanGroupKey $Label))) { return $true }
+    Add-MoleRetained -Reason 'not selected'
+    return $false
+}
+
+function Register-MoleCleanGroup {
+    param([string]$Label, [long]$Bytes = 0, [int]$Items = 0, [switch]$Owner)
+    $key = Get-MoleCleanGroupKey $Label
+    if (-not $script:MoleCleanGroups.Contains($key)) {
+        $script:MoleCleanGroups[$key] = [ordered]@{
+            id = $key; section = ($key -replace ' > .*$', ''); label = $Label
+            size_bytes = 0L; items = 0; owner = [bool]$Owner
+        }
+    }
+    $group = $script:MoleCleanGroups[$key]
+    $group.size_bytes += $Bytes
+    $group.items += $Items
 }
 
 # Appends a dry run's paths to the preview list clean.ps1 announces. Commands
@@ -1007,6 +1047,7 @@ function Reset-CleanupStats {
     $script:TotalItems = 0
     $script:OwnerCleanups = 0
     $script:MoleRetained.Clear()
+    $script:MoleCleanGroups.Clear()
 }
 
 function Set-DryRunMode {

@@ -243,6 +243,7 @@ function Test-MoleDeliveryOptimizationProtected {
 }
 
 function Clear-DeliveryOptimizationFiles {
+    if (-not (Test-MoleCleanSelected 'Delivery Optimization files')) { return }
     $files = Get-MoleDeliveryOptimizationFiles
     if ($null -eq $files) { return }
     $clearable = @($files | Where-Object { Test-MoleDeliveryOptimizationClearable $_ })
@@ -259,6 +260,7 @@ function Clear-DeliveryOptimizationFiles {
         $script:FilesCleaned += $clearable.Count
         $script:TotalItems++
         Write-DryRun "$description $($script:Colors.Yellow)($(Format-ByteSize -Bytes $bytes) dry)$($script:Colors.NC)"
+        Register-MoleCleanGroup -Label $description -Bytes $bytes -Items $clearable.Count
         Set-SectionActivity
         return
     }

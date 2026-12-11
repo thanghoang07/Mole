@@ -1165,3 +1165,61 @@ Describe 'Structured command results' {
         (Get-CleanupStats).Retained.Count | Should -Be 0
     }
 }
+
+Describe 'Clean group selection' {
+    BeforeEach {
+        $script:SelDir = Join-Path $env:TEMP "mole_sel_$(Get-Random)"
+        New-Item -ItemType Directory -Path $script:SelDir | Out-Null
+        $script:Taken = Join-Path $script:SelDir 'taken.txt'
+        $script:Kept = Join-Path $script:SelDir 'kept.txt'
+        $script:Owner = Join-Path $script:SelDir 'owner.txt'
+        foreach ($file in $script:Taken, $script:Kept, $script:Owner) { 'x' | Set-Content -LiteralPath $file }
+        $script:SavedNoOplog = $env:MO_NO_OPLOG
+        $env:MO_NO_OPLOG = '1'
+        $script:CurrentSection.Name = 'Fixture'
+        Reset-CleanupStats
+    }
+    AfterEach {
+        $script:MoleCleanSelection = $null
+        $script:CurrentSection.Name = ''
+        $env:MO_NO_OPLOG = $script:SavedNoOplog
+        Set-DryRunMode -Enabled $false
+        if (Test-Path -LiteralPath $script:SelDir) { [IO.Directory]::Delete($script:SelDir, $true) }
+    }
+
+    It 'Lists each previewed row as a group keyed by section and label' {
+        Set-DryRunMode -Enabled $true
+        Remove-SafeItems -Paths @($script:Taken) -Description 'Take me'
+        Remove-SafeItem -Path $script:Kept -Description 'Keep me' | Should -BeTrue
+        $script:MoleCleanGroups.Keys | Should -Be @('Fixture > Take me', 'Fixture > Keep me')
+        $script:MoleCleanGroups['Fixture > Take me'].items | Should -Be 1
+        Test-Path -LiteralPath $script:Taken | Should -BeTrue
+    }
+
+    It 'Removes only selected groups in a real run and keeps the rest' {
+        Set-DryRunMode -Enabled $false
+        $script:MoleCleanSelection = New-Object 'System.Collections.Generic.HashSet[string]'
+        [void]$script:MoleCleanSelection.Add('Fixture > Take me')
+        Remove-SafeItems -Paths @($script:Taken) -Description 'Take me'
+        Remove-SafeItems -Paths @($script:Kept) -Description 'Keep me'
+        Remove-SafeItem -Path $script:Owner -Description 'Take me too' | Should -BeFalse
+        Test-Path -LiteralPath $script:Taken | Should -BeFalse
+        Test-Path -LiteralPath $script:Kept | Should -BeTrue
+        Test-Path -LiteralPath $script:Owner | Should -BeTrue
+        (Get-CleanupStats).Retained['not selected'] | Should -Be 2
+    }
+
+    It 'Matches the section as well as the label' {
+        Set-DryRunMode -Enabled $false
+        $script:MoleCleanSelection = New-Object 'System.Collections.Generic.HashSet[string]'
+        [void]$script:MoleCleanSelection.Add('Other > Take me')
+        Remove-SafeItems -Paths @($script:Taken) -Description 'Take me'
+        Test-Path -LiteralPath $script:Taken | Should -BeTrue
+    }
+
+    It 'Removes every group when no selection is given' {
+        Set-DryRunMode -Enabled $false
+        Remove-SafeItems -Paths @($script:Kept) -Description 'Keep me'
+        Test-Path -LiteralPath $script:Kept | Should -BeFalse
+    }
+}

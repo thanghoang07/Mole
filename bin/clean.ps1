@@ -7,6 +7,7 @@ param(
     [Alias('dry-run')]
     [switch]$DryRun,
     [switch]$Json,
+    [string]$Selection,
     
     [Alias('s')]
     [switch]$System,
@@ -71,6 +72,7 @@ function Show-CleanHelp {
     Write-Host "$esc[33mOptions:$esc[0m"
     Write-Host "  --dry-run      Preview changes without deleting (recommended first run)"
     Write-Host "  --json         Return a versioned JSON result"
+    Write-Host "  --selection F  Remove only the preview groups listed in JSON file F"
     Write-Host "  --system       Include system-level cleanup (requires admin)"
     Write-Host "  --game-media   Clean old game replays, screenshots, recordings (>90d)"
     Write-Host "  --gpu-shaders  Clean GPU shader caches (games recompile them on next launch)"
@@ -127,6 +129,21 @@ function Edit-Whitelist {
 # Cleanup Summary
 # ============================================================================
 
+# A selection file is a JSON array of group ids from a preview's summary.groups.
+# Anything else fails closed: nothing runs rather than everything.
+function Read-CleanSelection {
+    param([string]$Path)
+    try { $parsed = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop) -ErrorAction Stop }
+    catch { throw "Cannot read the selection file: $Path" }
+    if ($null -ne $parsed -and $parsed -isnot [array]) { throw 'The selection file must be a JSON array of group ids.' }
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($id in @($parsed)) {
+        if ($id -isnot [string]) { throw 'The selection file must be a JSON array of group ids.' }
+        [void]$set.Add($id)
+    }
+    $script:MoleCleanSelection = $set
+}
+
 function Show-CleanupSummary {
     param(
         [hashtable]$Stats,
@@ -146,6 +163,8 @@ function Show-CleanupSummary {
         items = $Stats.FilesCleaned
         failed_stage = $(if ($Stats.ContainsKey('FailedStage')) { $Stats.FailedStage } else { $null })
         retained = $(if ($Stats.ContainsKey('Retained')) { $Stats.Retained } else { @{} })
+        groups = @(if (Test-Path variable:script:MoleCleanGroups) { $script:MoleCleanGroups.Values })
+        selection_applied = (Test-Path variable:script:MoleCleanSelection) -and $null -ne $script:MoleCleanSelection
     }
     if ($Stats.TotalSizeKB -gt 0) {
         $size = Format-ByteSize -Bytes ($Stats.TotalSizeKB * 1024)
@@ -397,6 +416,15 @@ function Main {
     }
     else {
         $env:MOLE_DRY_RUN = "0"
+    }
+
+    if ($Selection) {
+        try { Read-CleanSelection -Path $Selection }
+        catch {
+            if ($Json) { throw }
+            Write-MoleError $_.Exception.Message
+            exit 1
+        }
     }
 
     # Run cleanup

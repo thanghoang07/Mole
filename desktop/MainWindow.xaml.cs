@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Security.Principal;
 using System.Threading.Tasks;
 using System.Windows;
@@ -213,9 +215,13 @@ public partial class MainWindow : Window, IAppHost
 
     public async Task RunApplyAsync(string pageCommand)
     {
+        if (pageCommand == ToolCommand.Clean)
+        {
+            await RunCleanSelectionAsync();
+            return;
+        }
         var message = pageCommand switch
         {
-            ToolCommand.Clean => "Quét lại và xóa các mục đủ điều kiện ở thời điểm hiện tại?",
             ToolCommand.Optimize => "Chạy các bước bảo trì đã xem trước với quyền hiện tại?",
             ToolCommand.About => "Mở trình gỡ bản Mole CLI cài riêng trên máy?",
             _ => throw new InvalidOperationException()
@@ -223,8 +229,29 @@ public partial class MainWindow : Window, IAppHost
         if (Confirm(message)) await RunLoggedAsync(ToolCommand.ApplyFor(pageCommand));
     }
 
+    /// <summary>Step 2 of clean: hands the checked preview groups to the CLI, which rescans and removes only those.</summary>
+    private async Task RunCleanSelectionAsync()
+    {
+        var chosen = overview.Groups.Where(g => g.IsSelected).ToList();
+        if (chosen.Count == 0)
+        {
+            Report("Chưa chọn nhóm nào để dọn.", StatusKind.Info);
+            return;
+        }
+        var bytes = chosen.Where(g => !g.Owner).Sum(g => g.SizeBytes);
+        if (!Confirm($"Dọn {chosen.Count} nhóm đã chọn (khoảng {Format.Bytes(bytes)})?\n\n" +
+                     "Mole sẽ quét lại và kiểm tra an toàn từng mục trước khi xóa. Nhóm không chọn được giữ nguyên.")) return;
+
+        var file = Path.Combine(Path.GetTempPath(), $"dondia-clean-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(chosen.Select(g => g.Id)));
+        try { await RunLoggedAsync(ToolCommand.CleanApply, file); }
+        finally { try { File.Delete(file); } catch (IOException) { } }
+    }
+
     /// <summary>Runs a bridge task whose output goes to the shared log.</summary>
-    public async Task RunLoggedAsync(string command)
+    public Task RunLoggedAsync(string command) => RunLoggedAsync(command, null);
+
+    private async Task RunLoggedAsync(string command, string? target)
     {
         if (!gate.TryEnter(ToolCommand.IsCancellable(command), lockNavigation: true)) return;
 
@@ -242,7 +269,7 @@ public partial class MainWindow : Window, IAppHost
 
         try
         {
-            using var process = MoleProcess.Start(MoleProcess.Bridge(command));
+            using var process = MoleProcess.Start(MoleProcess.Bridge(command, target));
             gate.Attach(process);
 
             string resultLine = "";
@@ -270,11 +297,18 @@ public partial class MainWindow : Window, IAppHost
                 var totals = CliOutcome.ExtractCleanTotals(Log.Text);
                 if (command == ToolCommand.Clean)
                 {
-                    overview.SetPreviewResult(ok, totals);
+                    overview.SetPreviewResult(ok, totals, ok ? CliOutcome.CleanGroups(resultLine) : null);
+                    Clean.IsEnabled = ok && overview.HasSelection;
                     ActionBarGrid.Visibility = Visibility.Visible;
                     Scan.Visibility = Visibility.Visible;
                     Clean.Visibility = Visibility.Visible;
                     ToggleLogBtn.Visibility = Visibility.Visible;
+                    // A successful preview goes back to the page, where its groups are chosen.
+                    if (ok && overview.HasGroups)
+                    {
+                        showingLogOverlay = false;
+                        ShowActiveToolView();
+                    }
                 }
                 StepHint.Text = ok
                     ? "Đã xem trước xong. Bạn có thể nhấn bước 2 để thực thi."
@@ -290,6 +324,7 @@ public partial class MainWindow : Window, IAppHost
             else if (command == ToolCommand.CleanApply)
             {
                 ok &= CliOutcome.CleanupSucceeded(Log.Text + Environment.NewLine + resultLine);
+                overview.SetPreviewResult(null); // the groups described the previous preview
                 overview.RefreshDisk();
                 var removed = CliOutcome.ExtractCleanTotals(Log.Text);
                 ShowSummary(

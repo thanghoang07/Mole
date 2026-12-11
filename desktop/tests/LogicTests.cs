@@ -370,6 +370,23 @@ public class StructuredOutcomeTests
     }
 
     [Fact]
+    public void ReadsCleanGroupsFromThePreviewResult()
+    {
+        var line = "===RESULT==={\"schema_version\":1,\"status\":\"complete\",\"dry_run\":true,\"summary\":{\"groups\":[" +
+                   "{\"id\":\"User essentials > Error reports\",\"section\":\"User essentials\",\"label\":\"Error reports\",\"size_bytes\":2048,\"items\":3,\"owner\":false}," +
+                   "{\"id\":\"Developer tools > npm cache\",\"section\":\"Developer tools\",\"label\":\"npm cache\",\"size_bytes\":0,\"items\":0,\"owner\":true}," +
+                   "{\"section\":\"no id\"}]}}";
+        var groups = CliOutcome.CleanGroups(line);
+        Assert.Equal(2, groups.Count);
+        Assert.Equal("User essentials > Error reports", groups[0].Id);
+        Assert.Equal("2 KiB · 3 mục", groups[0].Detail);
+        Assert.True(groups[1].Owner);
+        Assert.All(groups, g => Assert.True(g.IsSelected));
+        Assert.Empty(CliOutcome.CleanGroups("===RESULT==={"));
+        Assert.Empty(CliOutcome.CleanGroups(""));
+    }
+
+    [Fact]
     public void RejectsMalformedStructuredResultEvenWithSuccessText()
     {
         Assert.False(CliOutcome.PreviewSucceeded("Dry run complete\n===RESULT==={"));

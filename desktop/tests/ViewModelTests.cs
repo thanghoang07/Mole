@@ -205,6 +205,43 @@ public class OptimizeViewModelTests
 
 public class OverviewViewModelTests
 {
+    private static CleanGroup[] TwoGroups() => new[]
+    {
+        new CleanGroup("Browser caches > Chrome Cache", "Browser caches", "Chrome Cache", 2048, 2, false),
+        new CleanGroup("Developer tools > npm cache", "Developer tools", "npm cache", 0, 0, true),
+    };
+
+    [Fact]
+    public void StepTwoNeedsAtLeastOneCheckedGroup()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        var groups = TwoGroups();
+        vm.SetPreviewResult(true, null, groups);
+        Assert.True(vm.HasGroups);
+        Assert.Equal(new[] { groups[0].Id, groups[1].Id }, vm.SelectedIds);
+
+        vm.SelectNoneCommand.Execute(null);
+        Assert.False(vm.CleanCommand.CanExecute(null));
+        Assert.Empty(vm.SelectedIds);
+
+        groups[1].IsSelected = true;
+        Assert.True(vm.CleanCommand.CanExecute(null));
+        Assert.Equal(new[] { groups[1].Id }, vm.SelectedIds);
+        Assert.Equal("Đã chọn 1/2 nhóm · khoảng 0 B", vm.SelectionText);
+    }
+
+    [Fact]
+    public void AFailedOrClearedPreviewDropsItsGroups()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        vm.SetPreviewResult(true, null, TwoGroups());
+        vm.SetPreviewResult(false, null, TwoGroups());
+        Assert.False(vm.HasGroups);
+        vm.SetPreviewResult(true, null, TwoGroups());
+        vm.SetPreviewResult(null);
+        Assert.False(vm.HasGroups);
+    }
+
     [Fact]
     public void StepTwoUnlocksOnlyAfterASuccessfulPreview()
     {
@@ -212,7 +249,7 @@ public class OverviewViewModelTests
         var vm = new OverviewViewModel(host);
         Assert.False(vm.CleanCommand.CanExecute(null));
 
-        vm.SetPreviewResult(true);
+        vm.SetPreviewResult(true, null, TwoGroups());
         Assert.True(vm.CleanCommand.CanExecute(null));
         host.Gate.TryEnter(cancellable: true, lockNavigation: true);
         Assert.False(vm.CleanCommand.CanExecute(null));
@@ -221,7 +258,7 @@ public class OverviewViewModelTests
         vm.LockApply();
         Assert.False(vm.CleanCommand.CanExecute(null));
 
-        vm.SetPreviewResult(true);
+        vm.SetPreviewResult(true, null, TwoGroups());
         vm.Activate(); // revisiting the page relocks step 2
         Assert.False(vm.CleanCommand.CanExecute(null));
         Assert.Equal(("Sẵn sàng.", StatusKind.Ready), host.Reports[^1]);
@@ -232,7 +269,7 @@ public class OverviewViewModelTests
     {
         var host = new FakeHost();
         var vm = new OverviewViewModel(host);
-        vm.SetPreviewResult(true);
+        vm.SetPreviewResult(true, null, TwoGroups());
         vm.CleanCommand.Execute(null);
         Assert.Equal(new[] { ToolCommand.CleanApply }, host.Logged);
     }

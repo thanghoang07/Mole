@@ -108,6 +108,7 @@ function Get-MoleOwnerCachePath {
 function Invoke-MoleOwnerCacheCleanup {
     param([string]$Name, [string[]]$Query, [string[]]$Arguments, [string]$Description, [scriptblock]$CanRemove = $null, [string]$WorkingDirectory = '')
 
+    if (-not (Test-MoleCleanSelected $Description)) { return }
     if (-not (Test-MoleRemovalCondition -CanRemove $CanRemove)) { return }
     $path = Get-MoleOwnerCachePath -Name $Name -Arguments $Query -WorkingDirectory $WorkingDirectory
     if (-not $path -or -not (Test-SafePath $path)) { return }
@@ -125,6 +126,7 @@ function Invoke-MoleOwnerCacheCleanup {
         Add-DryRunListEntries -Description $Description -Paths @($path)
         $script:OwnerCleanups++
         Write-DryRun $Description
+        Register-MoleCleanGroup -Label $Description -Owner
         Set-SectionActivity
         return
     }
@@ -288,6 +290,7 @@ function Clear-UvCache {
         Clean uv's cache through its own command
     #>
 
+    if (-not (Test-MoleCleanSelected 'uv cache')) { return }
     $uv = Get-Command uv -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $uv) {
         # On Windows NTFS, uv defaults to hardlinks into .venv directories.
@@ -320,6 +323,7 @@ function Clear-UvCache {
         Add-DryRunListEntries -Description 'uv cache' -Paths @($path)
         $script:OwnerCleanups++
         Write-DryRun 'uv cache'
+        Register-MoleCleanGroup -Label 'uv cache' -Owner
         Set-SectionActivity
         return
     }
