@@ -63,7 +63,48 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
-                        <TextBlock Text="{Binding PathText}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis"/>
+                        <Grid>
+                            <TextBlock Text="{Binding PathText}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasBreadcrumbs}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ItemsControl ItemsSource="{Binding Breadcrumbs}" ClipToBounds="True"
+                                          Visibility="{Binding HasBreadcrumbs, Converter={StaticResource BoolToVis}}"
+                                          AutomationProperties.Name="Đường dẫn đang xem">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="›" Margin="6,0" FontSize="13.5" Foreground="{StaticResource Gray400}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Content="{Binding Label}" Style="{StaticResource CrumbLink}"
+                                                    Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding Path}" IsEnabled="{Binding IsLink}"
+                                                    ToolTip="{Binding Path}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+
                         <TextBlock Text="{Binding MetaText}" FontSize="11.5" Foreground="{StaticResource Gray500}" Margin="0,2,0,0"/>
                     </StackPanel>
 

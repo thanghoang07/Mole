@@ -26,6 +26,7 @@ public sealed class AnalyzeViewModel : PageViewModel
     private string searchText = "";
     private IReadOnlyList<AnalyzeRow> rows = Array.Empty<AnalyzeRow>();
     private IReadOnlyList<QuickTargetItem> quickTargets = Array.Empty<QuickTargetItem>();
+    private IReadOnlyList<Crumb> breadcrumbs = Array.Empty<Crumb>();
     private string pathText = "Chọn ổ đĩa hoặc thư mục ở trên để bắt đầu phân tích";
     private string metaText = "Nhấn đúp vào thư mục để đi sâu vào bên trong · Nhấn đúp tệp để mở trong Explorer";
 
@@ -38,6 +39,7 @@ public sealed class AnalyzeViewModel : PageViewModel
         CancelCommand = Command(Cancel);
         OpenCommand = Command(OpenInExplorer, () => canOpen);
         SwitchTabCommand = Command(p => { if (p is string tag) SwitchMode(tag); });
+        NavigateCommand = Command(p => { if (p is string path && Directory.Exists(path) && !SamePath(path, rootPath)) _ = ScanAsync(path, pushHistory: true); });
     }
 
     public RelayCommand QuickTargetCommand { get; }
@@ -47,6 +49,8 @@ public sealed class AnalyzeViewModel : PageViewModel
     public RelayCommand CancelCommand { get; }
     public RelayCommand OpenCommand { get; }
     public RelayCommand SwitchTabCommand { get; }
+    public RelayCommand NavigateCommand { get; }
+    public override System.Windows.Input.ICommand? CancelShortcut => loading ? CancelCommand : null;
 
     public IReadOnlyList<QuickTargetItem> QuickTargets { get => quickTargets; private set => Set(ref quickTargets, value); }
     public IReadOnlyList<AnalyzeRow> Rows { get => rows; private set => Set(ref rows, value); }
@@ -54,7 +58,20 @@ public sealed class AnalyzeViewModel : PageViewModel
     public string? RootPath => rootPath;
     public bool IsLoading { get => loading; private set => Set(ref loading, value); }
     public bool ShowEmptyState { get => showEmpty; private set => Set(ref showEmpty, value); }
-    public string PathText { get => pathText; private set => Set(ref pathText, value); }
+    public string PathText
+    {
+        get => pathText;
+        private set
+        {
+            if (!Set(ref pathText, value)) return;
+            breadcrumbs = AnalyzeReport.Breadcrumbs(value);
+            Raise(nameof(Breadcrumbs));
+            Raise(nameof(HasBreadcrumbs));
+        }
+    }
+    /// <summary>The path as clickable parts; the plain PathText shows while it is a prompt, not a path.</summary>
+    public IReadOnlyList<Crumb> Breadcrumbs => breadcrumbs;
+    public bool HasBreadcrumbs => breadcrumbs.Count > 0;
     public string MetaText { get => metaText; private set => Set(ref metaText, value); }
     public string SearchText { get => searchText; set { if (Set(ref searchText, value ?? "")) RefreshRows(); } }
 
@@ -142,6 +159,9 @@ public sealed class AnalyzeViewModel : PageViewModel
         if (!string.IsNullOrWhiteSpace(rootPath) && Directory.Exists(rootPath))
             Host.OpenInExplorer(rootPath, selectItem: false);
     }
+
+    private static bool SamePath(string a, string? b) =>
+        b != null && string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     private void StopScan()
     {

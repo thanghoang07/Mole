@@ -38,6 +38,7 @@ public sealed class OverviewViewModel : PageViewModel
     public RelayCommand CleanCommand { get; }
     public RelayCommand ProtectCommand { get; }
     public RelayCommand RefreshDiskCommand { get; }
+    public override System.Windows.Input.ICommand RefreshShortcut => RefreshDiskCommand;
 
     public string StepHint { get => stepHint; private set => Set(ref stepHint, value); }
     public string PercentText { get => percentText; private set => Set(ref percentText, value); }

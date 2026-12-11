@@ -112,4 +112,6 @@ public sealed class OptimizeCardItem
     public required string BadgeText { get; init; }
     public required Brush BadgeBg { get; init; }
     public required Brush BadgeFg { get; init; }
+    /// <summary>The CLI skipped this step for lack of rights; the card offers an elevated relaunch.</summary>
+    public bool NeedsAdmin { get; init; }
 }

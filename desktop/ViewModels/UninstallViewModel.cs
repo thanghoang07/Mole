@@ -30,6 +30,7 @@ public sealed class UninstallViewModel : PageViewModel
     }
 
     public RelayCommand RefreshCommand { get; }
+    public override System.Windows.Input.ICommand RefreshShortcut => RefreshCommand;
     public RelayCommand PreviewCommand { get; }
     public RelayCommand ApplyCommand { get; }
 

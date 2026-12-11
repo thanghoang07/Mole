@@ -34,6 +34,7 @@ public sealed class PurgeViewModel : PageViewModel
     }
 
     public RelayCommand RefreshCommand { get; }
+    public override System.Windows.Input.ICommand RefreshShortcut => RefreshCommand;
     public RelayCommand PathsCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
     public RelayCommand PreviewCommand { get; }

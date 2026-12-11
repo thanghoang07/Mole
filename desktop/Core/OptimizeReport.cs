@@ -78,11 +78,12 @@ internal sealed partial record OptimizeReport(
             };
 
             string joined = string.Join("\n", body);
+            bool needsAdmin = joined.Contains("Requires administrator privileges", StringComparison.OrdinalIgnoreCase);
             string badgeText;
             SolidColorBrush bg, fg;
             string details;
 
-            if (joined.Contains("Requires administrator privileges", StringComparison.OrdinalIgnoreCase))
+            if (needsAdmin)
             {
                 adminCount++;
                 (badgeText, bg, fg) = ("Cần quyền Admin", Palette.Amber100, Palette.Amber700);
@@ -121,7 +122,8 @@ internal sealed partial record OptimizeReport(
                 Details = string.IsNullOrWhiteSpace(details) ? "Không có chi tiết bổ sung." : details,
                 BadgeText = badgeText,
                 BadgeBg = bg,
-                BadgeFg = fg
+                BadgeFg = fg,
+                NeedsAdmin = needsAdmin
             });
         }
 

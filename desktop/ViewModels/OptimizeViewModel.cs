@@ -28,6 +28,7 @@ public sealed class OptimizeViewModel : PageViewModel
     }
 
     public RelayCommand RefreshCommand { get; }
+    public override System.Windows.Input.ICommand RefreshShortcut => RefreshCommand;
     public RelayCommand ApplyCommand { get; }
     public RelayCommand RelaunchCommand { get; }
     public RelayCommand ToggleLogCommand { get; }

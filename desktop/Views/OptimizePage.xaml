@@ -53,6 +53,7 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <Grid Grid.Row="0" Margin="0,0,0,8">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -67,6 +68,9 @@
                                         </Border>
                                     </Grid>
                                     <TextBlock Grid.Row="1" Text="{Binding Details}" FontSize="12" Foreground="{StaticResource Gray600}" TextWrapping="Wrap" LineHeight="18"/>
+                                    <Button Grid.Row="2" Content="Mở lại bằng quyền Admin" Style="{StaticResource SmallBtn}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            Command="{Binding DataContext.RelaunchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            Visibility="{Binding NeedsAdmin, Converter={StaticResource BoolToVis}}"/>
                                 </Grid>
                             </Border>
                         </DataTemplate>

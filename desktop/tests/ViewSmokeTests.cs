@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
@@ -27,6 +28,25 @@ public class ViewSmokeTests
             if (Application.Current.TryFindResource(field.Name) is SolidColorBrush xaml)
                 Assert.Equal(((SolidColorBrush)field.GetValue(null)!).Color, xaml.Color);
         }
+    });
+
+    [Fact]
+    public void LogKeepsPlainTextAndBoldsSectionHeaders() => RunSta(() =>
+    {
+        var log = new LogView();
+        log.AppendText("Clean\r\n");
+        log.AppendText("➤ Developer tools\n  ○ pip cache\n");
+        Assert.Equal("Clean\r\n➤ Developer tools\n  ○ pip cache\n", log.Text);
+
+        var lines = log.Document.Blocks.OfType<System.Windows.Documents.Paragraph>()
+            .Select(p => p.Inlines.OfType<System.Windows.Documents.Run>().FirstOrDefault()).ToList();
+        Assert.Equal(FontWeights.Normal, lines[0]!.FontWeight);
+        Assert.Equal(FontWeights.Bold, lines[1]!.FontWeight);
+        Assert.Equal(FontWeights.Normal, lines[2]!.FontWeight);
+
+        log.Text = "x";
+        Assert.Equal("x", log.Text);
+        Assert.Single(log.Document.Blocks);
     });
 
     [Fact]

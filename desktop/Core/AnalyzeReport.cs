@@ -99,4 +99,35 @@ internal sealed record AnalyzeReport(
         var q = query.Trim();
         return string.IsNullOrEmpty(q) ? rows : rows.Where(r => r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
     }
+
+    /// <summary>
+    /// Clickable parts of a rooted path: the root, then each folder. Deep paths keep the root
+    /// and the last <paramref name="keepLast"/> folders around a "…" that has no path.
+    /// </summary>
+    public static IReadOnlyList<Crumb> Breadcrumbs(string path, int keepLast = 3)
+    {
+        var root = System.IO.Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root) || !System.IO.Path.IsPathFullyQualified(path)) return Array.Empty<Crumb>();
+
+        var crumbs = new List<Crumb> { new(root.TrimEnd('\\', '/'), root) };
+        var parts = path[root.Length..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        var current = root;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            current = System.IO.Path.Combine(current, parts[i]);
+            if (i < parts.Length - keepLast)
+            {
+                if (i == 0) crumbs.Add(new Crumb("…", null));
+                continue;
+            }
+            crumbs.Add(new Crumb(parts[i], current));
+        }
+        return crumbs;
+    }
+}
+
+/// <summary>One breadcrumb; Path is null for the "…" that stands for hidden folders.</summary>
+public sealed record Crumb(string Label, string? Path)
+{
+    public bool IsLink => Path != null;
 }

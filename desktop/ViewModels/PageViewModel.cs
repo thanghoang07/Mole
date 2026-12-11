@@ -57,6 +57,12 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>Stops background work when the window closes or relaunches.</summary>
     public virtual void Shutdown() { }
 
+    /// <summary>What F5 runs on this page, if anything.</summary>
+    public virtual System.Windows.Input.ICommand? RefreshShortcut => null;
+
+    /// <summary>What Esc stops on this page, besides a cancellable foreground task.</summary>
+    public virtual System.Windows.Input.ICommand? CancelShortcut => null;
+
     protected virtual void OnGateChanged() => RefreshCommands();
 
     protected void ReportIfActive(string message, StatusKind kind)

@@ -143,6 +143,29 @@ public class PurgeCatalogTests
     }
 }
 
+public class BreadcrumbTests
+{
+    private static string Show(string path) =>
+        string.Join(" > ", AnalyzeReport.Breadcrumbs(path).Select(c => c.Path == null ? c.Label : $"{c.Label}={c.Path}"));
+
+    [Fact]
+    public void SplitsAShortPath() =>
+        Assert.Equal(@"C:=C:\ > Users=C:\Users > DELL=C:\Users\DELL", Show(@"C:\Users\DELL\"));
+
+    [Fact]
+    public void DriveRootIsOneCrumb() => Assert.Equal(@"D:=D:\", Show(@"D:\"));
+
+    [Fact]
+    public void DeepPathKeepsRootAndLastThree() =>
+        Assert.Equal(@"C:=C:\ > … > c=C:\a\b\c > d=C:\a\b\c\d > e=C:\a\b\c\d\e", Show(@"C:\a\b\c\d\e"));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Chọn ổ đĩa hoặc thư mục")]
+    [InlineData(@"C:relative")]
+    public void NonRootedTextHasNoCrumbs(string text) => Assert.Empty(AnalyzeReport.Breadcrumbs(text));
+}
+
 public class AnalyzeReportTests
 {
     private const string Report = """
@@ -217,6 +240,7 @@ public class OptimizeReportTests
         Assert.Equal(
             new[] { "Ổn định", "Sẽ thực thi", "Cần quyền Admin", "Chưa kiểm tra được", "Thông tin" },
             r.Cards.Select(c => c.BadgeText));
+        Assert.Equal(new[] { false, false, true, false, false }, r.Cards.Select(c => c.NeedsAdmin));
         Assert.Equal("• Sẽ làm mới bộ nhớ đệm DNS (ipconfig /flushdns).", r.Cards[1].Details);
         Assert.Equal("Phát hiện 12 ứng dụng khởi động cùng Windows.", r.Cards[4].Details);
         Assert.Equal("✓ C: — Ổn định", r.Cards[0].Details);

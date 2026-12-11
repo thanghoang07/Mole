@@ -6,6 +6,8 @@ using System.Security.Principal;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace DonDia;
@@ -309,6 +311,53 @@ public partial class MainWindow : Window, IAppHost
             Scan.IsEnabled = Extra.IsEnabled = true;
             if (Current.Command == ToolCommand.About) Clean.IsEnabled = true;
         }
+    }
+
+    /// <summary>F5 refreshes the page, Ctrl+F jumps to its search box, Esc cancels what is running.</summary>
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (e.Handled) return;
+
+        if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)
+            e.Handled = Run(activePage?.RefreshShortcut);
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && FindSearchBox() is { } box)
+        {
+            box.Focus();
+            box.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (gate.Cancellable && gate.Cancel())
+            {
+                CancelBtn.IsEnabled = false;
+                e.Handled = true;
+            }
+            else e.Handled = Run(activePage?.CancelShortcut);
+        }
+
+        static bool Run(ICommand? command)
+        {
+            if (command == null || !command.CanExecute(null)) return false;
+            command.Execute(null);
+            return true;
+        }
+    }
+
+    private TextBox? FindSearchBox()
+    {
+        if (activePage == null || !pages.TryGetValue(Current.Command, out var page)) return null;
+        var style = (Style)FindResource("SearchBox");
+        var pending = new Queue<DependencyObject>();
+        pending.Enqueue(page.View);
+        while (pending.Count > 0)
+        {
+            var node = pending.Dequeue();
+            if (node is TextBox { IsVisible: true } box && box.Style == style) return box;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) pending.Enqueue(VisualTreeHelper.GetChild(node, i));
+        }
+        return null;
     }
 
     private void CancelRunning_Click(object sender, RoutedEventArgs e)

@@ -101,8 +101,10 @@
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="&#xE943;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="{StaticResource Gray400}" HorizontalAlignment="Center"/>
                         <TextBlock Text="Chưa tìm thấy dự án nào cần dọn" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Gray700}" HorizontalAlignment="Center" Margin="0,8,0,4"/>
-                        <TextBlock Text="Nếu mã nguồn của bạn nằm ngoài các thư mục mặc định, nhấn 'Thư mục quét' ở trên để thêm đường dẫn."
+                        <TextBlock Text="Nếu mã nguồn của bạn nằm ngoài các thư mục mặc định, thêm đường dẫn vào danh sách thư mục quét."
                                    FontSize="12" Foreground="{StaticResource Gray500}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"/>
+                        <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét"
+                                FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
