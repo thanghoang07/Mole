@@ -218,7 +218,7 @@ function Get-TreeItemsNoFollow {
             $snapshot = Get-MoleChildSnapshot -ParentSnapshot $snapshots[$directory] -Path $item.FullName
             if (-not $snapshot) { $snapshot = Get-MolePathSnapshot -Path $item.FullName -AllowLeafLink }
             if (-not $snapshot) { throw "Unverified child: $($item.FullName)" }
-            $item | Add-Member -NotePropertyName MolePathSnapshot -NotePropertyValue $snapshot -Force
+            $item.PSObject.Properties.Add([psnoteproperty]::new('MolePathSnapshot', $snapshot))
             $item
             if ($item.PSIsContainer -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
                 $snapshots[$item.FullName] = $snapshot
@@ -228,21 +228,35 @@ function Get-TreeItemsNoFollow {
     }
 }
 
-# Deletes one entry; a linked directory loses only its link.
+# Deletes one entry; a link, file or directory, loses only its link. The entry
+# is read and deleted through .NET, as the provider would: Get-Item and
+# Remove-Item cost several times the deletion itself for every entry of a
+# large tree. A missing entry throws, as Get-Item -ErrorAction Stop did.
 function Remove-TreeEntry {
     param([string]$Path)
 
-    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    if ($item.PSIsContainer) {
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    $attributes = [System.IO.File]::GetAttributes($fullPath)
+    $readOnly = [System.IO.FileAttributes]::ReadOnly
+    if ($attributes -band [System.IO.FileAttributes]::Directory) {
         # Never recursive: a folder that gained entries after the walk fails
         # here, where Remove-Item without -Recurse would offer to delete them.
-        if ($item.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
-            $item.Attributes = $item.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly)
+        if ($attributes -band $readOnly) {
+            [System.IO.File]::SetAttributes($fullPath, $attributes -band (-bnot $readOnly))
         }
-        [System.IO.Directory]::Delete($item.FullName, $false)
+        [System.IO.Directory]::Delete($fullPath, $false)
     }
     else {
-        Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
+        # Remove-Item -Force's steps for a file: clear the read-only flag,
+        # delete, and put the flag back on a file that stays.
+        if ($attributes -band $readOnly) {
+            [System.IO.File]::SetAttributes($fullPath, $attributes -band (-bnot $readOnly))
+        }
+        try { [System.IO.File]::Delete($fullPath) }
+        catch {
+            if ($attributes -band $readOnly) { try { [System.IO.File]::SetAttributes($fullPath, $attributes) } catch { } }
+            throw
+        }
     }
 }
 
@@ -384,6 +398,27 @@ function Test-MoleRemovalCondition {
     catch { return $false }
 }
 
+# Walks an exception chain for Win32 sharing or lock violations (error 32 / 33,
+# HResult 0x80070020 / 0x80070021) without relying on localized message text.
+function Test-MoleSharingViolation {
+    param($Exception)
+
+    $current = $Exception
+    $depth = 0
+    while ($null -ne $current -and $depth -lt 16) {
+        $hr = $current.HResult
+        if ($hr -eq -2147024864 -or $hr -eq -2147024863) {
+            return $true
+        }
+        if ($current -is [System.ComponentModel.Win32Exception] -and ($current.NativeErrorCode -eq 32 -or $current.NativeErrorCode -eq 33)) {
+            return $true
+        }
+        $current = $current.InnerException
+        $depth++
+    }
+    return $false
+}
+
 function Remove-SafeDirectoryTree {
     <#
     .SYNOPSIS
@@ -411,6 +446,7 @@ function Remove-SafeDirectoryTree {
     $Report.Total = 0
     $Report.Reason = ""
     $Report.OwnerHeld = $false
+    $Report.InUse = $false
     $tree = if ($null -ne $ValidatedTree) {
         $ValidatedTree
     }
@@ -449,7 +485,13 @@ function Remove-SafeDirectoryTree {
         }
         catch {
             Write-Debug "Failed to remove child item: $($item.FullName) - $_"
-            $Report.Reason = "stopped at $($item.FullName): $($_.Exception.Message)"
+            if (Test-MoleSharingViolation -Exception $_.Exception) {
+                $Report.InUse = ($Report.Removed -eq 0)
+                $Report.Reason = if ($Report.InUse) { "in use by another process" } else { "stopped at $($item.FullName): in use by another process" }
+            }
+            else {
+                $Report.Reason = "stopped at $($item.FullName): $($_.Exception.Message)"
+            }
             return $false
         }
     }
@@ -465,7 +507,13 @@ function Remove-SafeDirectoryTree {
     }
     catch {
         Write-Debug "Failed to remove directory root: $Path - $_"
-        $Report.Reason = "kept the folder itself: $($_.Exception.Message)"
+        if (Test-MoleSharingViolation -Exception $_.Exception) {
+            $Report.InUse = ($Report.Removed -eq 0)
+            $Report.Reason = if ($Report.InUse) { "in use by another process" } else { "kept the folder itself: in use by another process" }
+        }
+        else {
+            $Report.Reason = "kept the folder itself: $($_.Exception.Message)"
+        }
         return $false
     }
 }
@@ -513,6 +561,8 @@ namespace Mole {
                 Check(result);
                 if (recycled == null || File.Exists(path) || Directory.Exists(path))
                     throw new IOException("Recycling was not completed.");
+                // RecycleItem leaves the desktop bin icon as it was until the shell next refreshes it.
+                SHUpdateRecycleBinIcon();
                 IntPtr name;
                 recycled.GetDisplayName(0x80058000, out name);
                 try { return Marshal.PtrToStringUni(name); } finally { Marshal.FreeCoTaskMem(name); }
@@ -522,6 +572,8 @@ namespace Mole {
         }
         private static void Check(int result) { if (result < 0) Marshal.ThrowExceptionForHR(result); }
         private static void Release(object value) { if (value != null) Marshal.ReleaseComObject(value); }
+        [DllImport("shell32.dll")]
+        private static extern void SHUpdateRecycleBinIcon();
         [DllImport("shell32.dll", CharSet=CharSet.Unicode, PreserveSig=true)]
         private static extern int SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid, out IShellItem item);
         [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -650,7 +702,12 @@ function Remove-SafeItem {
         elseif ($isDirectory) {
             $treeReport = @{}
             if (-not (Remove-SafeDirectoryTree -Path $Path -ValidatedTree $validatedTree -Report $treeReport -WhitelistState $whitelistState)) {
-                Write-MoleOperation -Action "FAILED" -Path $Path -Detail (Format-MoleTreeRemovalDetail $treeReport)
+                if ($treeReport['InUse']) {
+                    Write-MoleOperation -Action "SKIPPED" -Path $Path -Detail $treeReport.Reason
+                }
+                else {
+                    Write-MoleOperation -Action "FAILED" -Path $Path -Detail (Format-MoleTreeRemovalDetail $treeReport)
+                }
                 return $false
             }
         }
@@ -672,6 +729,12 @@ function Remove-SafeItem {
         return $true
     }
     catch {
+        if (Test-MoleSharingViolation -Exception $_.Exception) {
+            Write-Debug "Skipping in-use item $Path : $_"
+            Write-MoleOperation -Action "SKIPPED" -Path $Path -Detail "in use by another process"
+            if ($Recycle) { Write-Warning "Could not recycle $Path because it is in use by another process." }
+            return $false
+        }
         Write-Debug "Failed to remove $Path : $_"
         Write-MoleOperation -Action "FAILED" -Path $Path -Detail $_.Exception.Message
         if ($Recycle) { Write-Warning "Could not recycle $Path. Review the remaining files manually." }
@@ -698,6 +761,10 @@ function Remove-SafeItems {
     # A file whose size read as 0 may not have been measured at all.
     $sizeUnknown = $false
     $dryRunPaths = New-Object System.Collections.Generic.List[string]
+    # A preview removes nothing, so one owner check after every entry is sized
+    # answers for the batch; each check enumerates every process. A real run
+    # still asks again right before each removal.
+    $previewEntries = New-Object System.Collections.Generic.List[hashtable]
     # One whitelist read for the batch, not several per path.
     $whitelistState = Get-WhitelistState
     
@@ -728,6 +795,10 @@ function Remove-SafeItems {
         $size = if ($null -ne $validatedTree) { Get-ValidatedTreeSize -Tree $validatedTree } else { Get-PathSize -Path $path }
         if (-not (Test-SafePath $path -WhitelistState $whitelistState) -or -not (Test-MolePathSnapshot $pathSnapshot)) { continue }
 
+        if ($script:MoleDryRunMode -and $null -ne $CanRemove) {
+            $previewEntries.Add(@{ Path = $path; Snapshot = $pathSnapshot; Size = $size; Tree = $validatedTree })
+            continue
+        }
         if (-not (Test-MoleRemovalCondition $CanRemove)) { continue }
         if ($null -eq $validatedTree -and $size -le 0) { $sizeUnknown = $true }
         if (-not (Test-MolePathSnapshot $pathSnapshot)) { continue }
@@ -743,7 +814,7 @@ function Remove-SafeItems {
             if ($isDirectory) {
                 $treeReport = @{}
                 if (-not (Remove-SafeDirectoryTree -Path $path -ValidatedTree $validatedTree -Report $treeReport -WhitelistState $whitelistState -CanRemove $CanRemove)) {
-                    if ($treeReport['OwnerHeld']) {
+                    if ($treeReport['OwnerHeld'] -or $treeReport['InUse']) {
                         Write-MoleOperation -Action "SKIPPED" -Path $path -Detail $treeReport.Reason
                         continue
                     }
@@ -760,12 +831,27 @@ function Remove-SafeItems {
             $removedCount++
         }
         catch {
+            if (Test-MoleSharingViolation -Exception $_.Exception) {
+                Write-Debug "Skipping in-use item: $path - $_"
+                Write-MoleOperation -Action "SKIPPED" -Path $path -Detail "in use by another process"
+                continue
+            }
             $failedCount++
             Write-Debug "Failed to remove: $path - $_"
             Write-MoleOperation -Action "FAILED" -Path $path -Detail $_.Exception.Message
         }
     }
-    
+
+    if ($previewEntries.Count -gt 0 -and (Test-MoleRemovalCondition $CanRemove)) {
+        foreach ($entry in $previewEntries) {
+            if ($null -eq $entry['Tree'] -and $entry['Size'] -le 0) { $sizeUnknown = $true }
+            if (-not (Test-MolePathSnapshot $entry['Snapshot'])) { continue }
+            $totalSize += $entry['Size']
+            $removedCount++
+            $dryRunPaths.Add($entry['Path'])
+        }
+    }
+
     if ($removedCount -gt 0) {
         $sizeKB = [Math]::Ceiling($totalSize / 1024)
         $sizeHuman = Format-ByteSize -Bytes $totalSize
@@ -814,6 +900,13 @@ function Add-DryRunListEntries {
 # Pattern-Based Cleanup Functions
 # ============================================================================
 
+# A file's age is the newer of its write and creation times: a freshly unpacked
+# or copied file keeps its old write time and is not old.
+function Test-MoleOlderThan {
+    param($Item, [datetime]$Cutoff)
+    return $Item.LastWriteTime -lt $Cutoff -and $Item.CreationTime -lt $Cutoff
+}
+
 function Remove-OldFiles {
     <#
     .SYNOPSIS
@@ -839,7 +932,7 @@ function Remove-OldFiles {
     $cutoffDate = (Get-Date).AddDays(-$DaysOld)
     
     $oldFiles = Get-ChildItem -LiteralPath $Path -Filter $Filter -File -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.LastWriteTime -lt $cutoffDate }
+                Where-Object { (Test-MoleOlderThan $_ $cutoffDate) }
     
     if ($oldFiles -and (Test-MolePathSnapshot $rootSnapshot)) {
         $paths = $oldFiles | ForEach-Object { $_.FullName }

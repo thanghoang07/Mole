@@ -19,6 +19,18 @@ Describe 'Source native tool refresh' {
         Mock Get-Command { [pscustomobject]@{ Name='go' } } -ParameterFilter { $Name -eq 'go' }
         Mock Build-TuiBinary { Set-Content -LiteralPath $DestinationPath -Value 'current source'; $true }
         Mock Restore-PrebuiltTuiBinary { throw 'A source refresh must not silently use the older tagged binary' }
+        Mock Get-TuiFallbackReleaseVersions { @() }
+    }
+    # After the first fallback, every mo update without Go failed with "Install Go
+    # and rerun" until a release matched the source again.
+    It 'Refreshes both tools from the release build without Go when the source is ahead of it' {
+        Mock Get-Command { $null } -ParameterFilter { $Name -eq 'go' }
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0') }
+        Mock Restore-PrebuiltTuiBinary { Set-Content -LiteralPath $DestinationPath -Value 'verified release'; 'ok' }
+        { Ensure-OptionalTuiTools -RootDir $script:Root 6>$null } | Should -Not -Throw
+        (Get-Content -LiteralPath (Join-Path $script:Root 'bin\status.exe') -Raw).Trim() | Should -Be 'verified release'
+        (Get-Content -LiteralPath (Join-Path $script:Root 'bin\analyze.exe') -Raw).Trim() | Should -Be 'verified release'
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 2 -Exactly
     }
     It 'Refreshes both existing tools from the current source' {
         Ensure-OptionalTuiTools -RootDir $script:Root 6>$null
@@ -442,6 +454,43 @@ Describe 'Release source equivalence' {
         Add-Content -LiteralPath (Join-Path $script:SourceFixture 'cmd\analyze\main.go') -Value '// changed'
         Test-TuiSourceMatchesRelease -WindowsDir $script:SourceFixture -Name analyze -Version '9.9.9' | Should -BeFalse
     }
+    It 'Offers the tags in HEAD history newest first, and none for local edits, a HEAD beside the tags or a Git override' {
+        $commitOnto = {
+            param($parent, $message)
+            & git -C $script:SourceFixture add .
+            $tree = & git -C $script:SourceFixture write-tree
+            if ($parent) { $c = & git -C $script:SourceFixture -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree $tree -p $parent -m $message }
+            else { $c = & git -C $script:SourceFixture -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree $tree -m $message }
+            & git -C $script:SourceFixture update-ref HEAD $c
+            $c
+        }
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -Be @('9.9.9')
+        # Git's version sort orders V and v tags apart; an old lowercase tag must
+        # not come first (v1.30.0-windows before V1.44.0-windows on this branch).
+        & git -C $script:SourceFixture update-ref refs/tags/v1.30.0-windows (& git -C $script:SourceFixture rev-parse HEAD)
+        & git -C $script:SourceFixture update-ref refs/tags/V9.9.9-beta.1-windows (& git -C $script:SourceFixture rev-parse HEAD)
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -Be @('9.9.9', '9.9.9-beta.1', '1.30.0')
+        Add-Content -LiteralPath (Join-Path $script:SourceFixture 'cmd\analyze\main.go') -Value '// 10.0.0'
+        $release = & $commitOnto (& git -C $script:SourceFixture rev-parse HEAD) 'release'
+        & git -C $script:SourceFixture update-ref refs/tags/V10.0.0-windows $release
+        Add-Content -LiteralPath (Join-Path $script:SourceFixture 'cmd\analyze\main.go') -Value '// upstream'
+        $upstream = & $commitOnto $release 'upstream'
+        Test-TuiSourceMatchesRelease -WindowsDir $script:SourceFixture -Name analyze -Version '10.0.0' | Should -BeFalse
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -Be @('10.0.0', '9.9.9', '9.9.9-beta.1')
+        Add-Content -LiteralPath (Join-Path $script:SourceFixture 'cmd\analyze\main.go') -Value '// local'
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -BeNullOrEmpty
+        & $commitOnto $null 'sibling' | Out-Null
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -BeNullOrEmpty
+        & git -C $script:SourceFixture update-ref HEAD $upstream
+        & git -C $script:SourceFixture checkout --quiet HEAD -- cmd
+        $saved = $env:GIT_INDEX_FILE
+        try {
+            $env:GIT_INDEX_FILE = Join-Path $script:SourceFixture '.git\index'
+            @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -BeNullOrEmpty
+        }
+        finally { $env:GIT_INDEX_FILE = $saved }
+        @(Get-TuiFallbackReleaseVersions -WindowsDir $script:SourceFixture -Name analyze) | Should -Be @('10.0.0', '9.9.9', '9.9.9-beta.1')
+    }
 }
 
 Describe 'Native build replacement' {
@@ -542,12 +591,67 @@ Describe 'Review regressions: first native launch' {
         New-Item -ItemType Directory -Path (Join-Path $script:Root '.git') -Force | Out-Null
         Mock Get-Command { $null } -ParameterFilter { $Name -eq 'go' }
         Mock Test-TuiSourceMatchesRelease { $false }
+        Mock Get-TuiFallbackReleaseVersions { @() }
         Mock Restore-PrebuiltTuiBinary { 'ok' }
     }
     It 'Does not download a different release for missing <_>' -ForEach @('analyze','status') {
         $result = Ensure-TuiBinary -Name $_ -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root "$_.exe") -SourcePath "./cmd/$_" -Version '1.34.0'
         $result | Should -BeNullOrEmpty
         Should -Invoke Restore-PrebuiltTuiBinary -Times 0 -Exactly
+    }
+    # A fresh install from the windows branch after a cmd/ commit, with no Go,
+    # had neither tool until the next release (mail report, 2026-11-12).
+    It 'Uses the verified release build for missing <_> when only upstream commits changed it' -ForEach @('analyze','status') {
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0') }
+        $destination = Join-Path $script:Root "$_.exe"
+        Ensure-TuiBinary -Name $_ -WindowsDir $script:Root -DestinationPath $destination -SourcePath "./cmd/$_" -Version '1.34.0' -Refresh 6>$null | Should -Be $destination
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly -ParameterFilter { $Version -eq '1.34.0' }
+    }
+    It 'Tries the previous release when the newest one is not published yet' {
+        Mock Get-TuiFallbackReleaseVersions { @('1.35.0', '1.34.0') }
+        Mock Restore-PrebuiltTuiBinary { if ($Version -eq '1.35.0') { 'unavailable' } else { 'ok' } }
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root 'status.exe') -SourcePath './cmd/status' -Version '1.35.0' 6>$null | Should -Not -BeNullOrEmpty
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 2 -Exactly
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly -ParameterFilter { $Version -eq '1.34.0' }
+    }
+    It 'Does not download the same release twice when the matching release is unavailable' {
+        Mock Test-TuiSourceMatchesRelease { $true }
+        Mock Get-TuiFallbackReleaseVersions { @('1.35.0', '1.34.0') }
+        Mock Restore-PrebuiltTuiBinary { if ($Version -eq '1.35.0') { 'unavailable' } else { 'ok' } }
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root 'status.exe') -SourcePath './cmd/status' -Version '1.35.0' 6>$null | Should -Not -BeNullOrEmpty
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly -ParameterFilter { $Version -eq '1.35.0' }
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly -ParameterFilter { $Version -eq '1.34.0' }
+    }
+    It 'Replaces an existing tool with the release build on refresh instead of failing' {
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0') }
+        New-Item -ItemType Directory -Path (Join-Path $script:Root 'bin') -Force | Out-Null
+        $destination = Join-Path $script:Root 'bin\analyze.exe'
+        Set-Content -LiteralPath $destination -Value 'old'
+        Ensure-TuiBinary -Name analyze -WindowsDir $script:Root -DestinationPath $destination -SourcePath './cmd/analyze' -Version '1.34.0' -Refresh 6>$null | Should -Be $destination
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly
+    }
+    It 'Falls back to the release build after a failed build of the newer source' {
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0') }
+        Mock Get-Command { [pscustomobject]@{ Name='go' } } -ParameterFilter { $Name -eq 'go' }
+        Mock Build-TuiBinary { $false }
+        $destination = Join-Path $script:Root 'status.exe'
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath $destination -SourcePath './cmd/status' -Version '1.34.0' 6>$null | Should -Be $destination
+        Should -Invoke Build-TuiBinary -Times 1 -Exactly
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly
+    }
+    It 'Stops at a checksum mismatch instead of trying an older release' {
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0', '1.33.0') }
+        Mock Restore-PrebuiltTuiBinary { 'mismatch' }
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root 'status.exe') -SourcePath './cmd/status' -Version '1.34.0' 6>$null | Should -BeNullOrEmpty
+        Should -Invoke Restore-PrebuiltTuiBinary -Times 1 -Exactly
+    }
+    It 'Does not fall back for a zip install' {
+        Remove-Item -LiteralPath (Join-Path $script:Root '.git') -Force
+        Mock Get-TuiFallbackReleaseVersions { @('1.34.0') }
+        Mock Restore-PrebuiltTuiBinary { 'unavailable' }
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root 'status.exe') -SourcePath './cmd/status' -Version '1.34.0' | Should -BeNullOrEmpty
+        Ensure-TuiBinary -Name status -WindowsDir $script:Root -DestinationPath (Join-Path $script:Root 'status.exe') -SourcePath './cmd/status' -Version '1.34.0' -Refresh | Should -BeNullOrEmpty
+        Should -Invoke Get-TuiFallbackReleaseVersions -Times 0 -Exactly
     }
     It 'Allows the release binary when the source is equivalent' {
         Mock Test-TuiSourceMatchesRelease { $true }

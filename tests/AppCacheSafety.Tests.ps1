@@ -7,7 +7,7 @@ BeforeAll {
     . "$repo\lib\clean\apps.ps1"
     . "$repo\lib\clean\system.ps1"
     $script:SavedCacheEnvironment = @{}
-    foreach ($name in @('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'MO_NO_OPLOG')) {
+    foreach ($name in @('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA', 'MO_NO_OPLOG')) {
         $script:SavedCacheEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
     }
     $script:SavedCacheWhitelist = $script:Config.WhitelistFile
@@ -87,12 +87,14 @@ Describe 'Application cache boundaries' {
     }
 
     It 'Cleans the measured <Name> leaves and keeps the state beside them' -ForEach @(
+        @{ Name='T3 Code'; Root='APPDATA'; Base='t3code-v2'; Caches=@('Cache','Code Cache','GPUCache','DawnGraphiteCache','DawnWebGPUCache','ShaderCache','GrShaderCache','Partitions\t3code-preview-a1\Cache','Partitions\t3code-preview-a1\Code Cache'); State=@('IndexedDB\keep','Local Storage\keep','Partitions\t3code-preview-a1\Local Storage\keep') }
+        @{ Name='BrowserOS'; Root='LOCALAPPDATA'; Base='BrowserOS\User Data'; Caches=@('Default\Cache','Default\DawnGraphiteCache','ShaderCache'); State=@('Default\Login Data','Local State') }
         @{ Name='Trae'; Root='APPDATA'; Base='Trae'; Caches=@('Cache','Code Cache','GPUCache','CachedData','DawnGraphiteCache','DawnWebGPUCache'); State=@('User\settings.json','Local Storage\leveldb\x','Session Storage\x','logs\s1\main.log') }
         @{ Name='Qoder'; Root='APPDATA'; Base='Qoder'; Caches=@('Cache','Code Cache','GPUCache','CachedData'); State=@('User\settings.json','Backups\x') }
         @{ Name='Kiro'; Root='APPDATA'; Base='Kiro'; Caches=@('Cache','Code Cache','GPUCache'); State=@('User\settings.json') }
         @{ Name='Discord PTB'; Root='APPDATA'; Base='discordptb'; Caches=@('Cache','Code Cache','GPUCache','DawnGraphiteCache','DawnWebGPUCache','ShaderCache','GrShaderCache'); State=@('Local Storage\leveldb\x','1.0.1229\modules\x') }
         @{ Name='QQ'; Root='APPDATA'; Base='QQ'; Caches=@('Cache','Code Cache'); State=@('global\nt_data\x','Local Storage\x') }
-        @{ Name='Feishu'; Root='APPDATA'; Base='LarkShell'; Caches=@('aha\users\global\profile_global\Cache','aha\users\global\profile_global\DawnWebGPUCache','ShaderCache','GraphiteDawnCache'); State=@('aha\users\global\profile_global\Login Data','sdk_storage\x','aha\users\1234\profile\Cache\x') }
+        @{ Name='Feishu'; Root='APPDATA'; Base='LarkShell'; Caches=@('aha\users\global\profile_global\Cache','aha\users\global\profile_global\DawnWebGPUCache','aha\users\1234\profile_main\Cache','aha\users\1234\profile_main\Code Cache','aha\users\1234\PartitionsV2\preview-file\GPUCache','iron\users\1234\profile_main\Cache','ShaderCache','GraphiteDawnCache'); State=@('aha\users\global\profile_global\Login Data','sdk_storage\x','aha\users\1234\profile\Cache\x','aha\users\1234\profile_main\Service Worker\CacheStorage\x','aha\users\1234\profile_main\IndexedDB\x','aha\users\1234\PartitionsV2\preview-file\Local Storage\x') }
         @{ Name='CapCut'; Root='LOCALAPPDATA'; Base='CapCut\User Data'; Caches=@('CEF\Cache\Cache','CEF\Cache\DawnCache','CEF\ShaderCache'); State=@('Cache\effect\model.bin','Projects\draft\draft.json','CEF\Cache\Local Storage\x') }
         @{ Name='Chrome Beta'; Root='LOCALAPPDATA'; Base='Google\Chrome Beta\User Data'; Caches=@('Default\Cache','Default\DawnGraphiteCache','Profile 1\Code Cache','GrShaderCache'); State=@('Default\Cookies','Default\Local Storage\x','Default\Service Worker\CacheStorage\x') }
         @{ Name='360 Chrome'; Root='LOCALAPPDATA'; Base='360Chrome\Chrome\User Data'; Caches=@('Default\Cache','GraphiteDawnCache'); State=@('Default\Bookmarks','v3update\x') }
@@ -106,10 +108,65 @@ Describe 'Application cache boundaries' {
         foreach ($file in $state) { Test-Path -LiteralPath $file | Should -BeTrue }
     }
 
+    It 'Cleans Feishu per-user profile cache leaves and preserves offline state' {
+        $cache = New-CacheFile "$env:APPDATA\LarkShell\aha\users\1234\profile_main\Cache\entry"
+        $code = New-CacheFile "$env:APPDATA\LarkShell\aha\users\1234\profile_main\Code Cache\entry"
+        $partition = New-CacheFile "$env:APPDATA\LarkShell\aha\users\1234\PartitionsV2\preview-file\GPUCache\entry"
+        $iron = New-CacheFile "$env:APPDATA\LarkShell\iron\users\1234\profile_main\Cache\entry"
+        $offline = New-CacheFile "$env:APPDATA\LarkShell\aha\users\1234\profile_main\Service Worker\CacheStorage\offline"
+        $indexed = New-CacheFile "$env:APPDATA\LarkShell\aha\users\1234\profile_main\IndexedDB\data"
+        Clear-AppCaches
+        foreach ($file in @($cache, $code, $partition, $iron)) { Test-Path -LiteralPath $file | Should -BeFalse }
+        foreach ($file in @($offline, $indexed)) { Test-Path -LiteralPath $file | Should -BeTrue }
+    }
+
+    It 'Cleans only the measured <Name> launcher caches and keeps its sign-in' -ForEach @(
+        @{ Name='EA app'; Base='Electronic Arts\EA Desktop\CEF\2\EADesktop\BrowserCache'; Caches=@('Cache','Code Cache','GPUCache','DawnCache'); State=@('Network\Cookies','IndexedDB\https_signin.ea.com_0.indexeddb.leveldb\x','Local Storage\leveldb\x') }
+        @{ Name='GOG Galaxy'; Base='GOG.com\Galaxy\webcache\common'; Caches=@('Cache','GPUCache','DawnCache'); State=@('Local Storage\leveldb\x','Session Storage\x','databases\Databases.db') }
+        @{ Name='Battle.net'; Base='Battle.net'; Caches=@('Cache\00\34','BrowserCaches\common\Cache','BrowserCaches\common\GPUCache'); State=@('BrowserCaches\common\Network\Cookies','BrowserCaches\common\Local Storage\leveldb\x','BrowserCaches\common\Visited Links','CachedData.db') }
+        @{ Name='Ubisoft Connect'; Base='Ubisoft Game Launcher\cache\http2'; Caches=@('Default\Cache','Default\Code Cache','Default\GPUCache','Default\DawnWebGPUCache','ShaderCache','GraphiteDawnCache'); State=@('Default\Login Data','Default\Network\Cookies','Default\History','Local State','component_crx_cache\x') }
+    ) {
+        $env:PROGRAMDATA = Join-Path $env:USERPROFILE 'ProgramData'
+        $base = Join-Path $(if ($Name -eq 'GOG Galaxy') { $env:PROGRAMDATA } else { $env:LOCALAPPDATA }) $Base
+        $caches = @(foreach ($leaf in $Caches) { New-CacheFile (Join-Path $base "$leaf\entry") })
+        $state = @(foreach ($leaf in $State) { New-CacheFile (Join-Path $base $leaf) })
+        Clear-GamingPlatformCaches
+        foreach ($file in $caches) { Test-Path -LiteralPath $file | Should -BeFalse }
+        foreach ($file in $state) { Test-Path -LiteralPath $file | Should -BeTrue }
+    }
+
+    It 'A running <Owner> keeps the <Path> launcher cache' -ForEach @(
+        @{ Owner='EADesktop'; Path='Electronic Arts\EA Desktop\CEF\2\EADesktop\BrowserCache\Cache\entry'; ProgramData=$false }
+        @{ Owner='upc'; Path='Ubisoft Game Launcher\cache\http2\Default\Cache\entry'; ProgramData=$false }
+        @{ Owner='GalaxyClient'; Path='GOG.com\Galaxy\webcache\common\GPUCache\entry'; ProgramData=$true }
+    ) {
+        $env:PROGRAMDATA = Join-Path $env:USERPROFILE 'ProgramData'
+        $cache = New-CacheFile (Join-Path $(if ($ProgramData) { $env:PROGRAMDATA } else { $env:LOCALAPPDATA }) $Path)
+        $script:RunningOwner = $Owner
+        Mock Get-Process { [pscustomobject]@{ProcessName=$script:RunningOwner} }
+        Clear-GamingPlatformCaches
+        Test-Path -LiteralPath $cache | Should -BeTrue
+    }
+
+    It 'Does not clean Feishu global profile cache leaves twice in dry-run' {
+        $globalCache = New-CacheFile (Join-Path $env:APPDATA 'LarkShell\aha\users\global\profile_global\Cache\entry')
+        $script:SeenGlobalCache = 0
+        Mock Clear-DirectoryContents {
+            if ($Path -like '*\LarkShell\aha\users\global\profile_global\Cache') { $script:SeenGlobalCache++ }
+        }
+        Set-DryRunMode -Enabled $true
+        Clear-AppCaches
+        $script:SeenGlobalCache | Should -Be 1
+        Test-Path -LiteralPath $globalCache | Should -BeTrue
+    }
+
     It 'Keeps the new app caches while their owner runs or is unknown: <Owner>' -ForEach @(
         @{ Owner='Trae'; Path='Trae\Cache\entry' }, @{ Owner='Feishu'; Path='LarkShell\ShaderCache\entry' },
+        @{ Owner='Feishu'; Path='LarkShell\aha\users\1234\profile_main\Cache\entry' },
         @{ Owner='Qoder'; Path='Qoder\CachedData\entry' }, @{ Owner='Qoder IDE'; Path='Qoder\Cache\entry' },
-        @{ Owner='Lark'; Path='LarkInternational\GraphiteDawnCache\entry' }, @{ Owner='CodeBuddy'; Path='CodeBuddy\GPUCache\entry' },
+        @{ Owner='Lark'; Path='LarkInternational\GraphiteDawnCache\entry' },
+        @{ Owner='Lark'; Path='LarkInternational\iron\users\1234\profile_main\Cache\entry' },
+        @{ Owner='CodeBuddy'; Path='CodeBuddy\GPUCache\entry' },
         @{ Owner='DiscordCanary'; Path='discordcanary\GPUCache\entry' }, @{ Owner='unknown'; Path='Kiro\Cache\entry' }
     ) {
         $cache = New-CacheFile (Join-Path $env:APPDATA $Path)
@@ -144,8 +201,11 @@ Describe 'Application cache boundaries' {
         $data = New-CacheFile "$env:LOCALAPPDATA\Tencent\Wemeet\Global\Data\db.sqlite"
         $wsl = New-CacheFile "$env:LOCALAPPDATA\Docker\wsl\disk\docker_data.vhdx"
         (Get-Item -LiteralPath $old).LastWriteTime = (Get-Date).AddDays(-10)
+        (Get-Item -LiteralPath $old).CreationTime = (Get-Date).AddDays(-10)
         (Get-Item -LiteralPath $data).LastWriteTime = (Get-Date).AddDays(-10)
+        (Get-Item -LiteralPath $data).CreationTime = (Get-Date).AddDays(-10)
         (Get-Item -LiteralPath $wsl).LastWriteTime = (Get-Date).AddDays(-10)
+        (Get-Item -LiteralPath $wsl).CreationTime = (Get-Date).AddDays(-10)
         Clear-AppCaches
         Test-Path -LiteralPath $old | Should -BeFalse
         foreach ($file in @($recent, $data, $wsl)) { Test-Path -LiteralPath $file | Should -BeTrue }
@@ -208,6 +268,7 @@ Describe 'Application cache boundaries' {
         foreach ($path in @($old, (Split-Path $old), $oldDump)) {
             (Get-Item -LiteralPath $path).LastWriteTime = (Get-Date).AddDays(-10)
             (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
+            (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
         }
         Set-DryRunMode -Enabled $true
         Clear-ErrorReports -DaysOld 7
@@ -229,6 +290,7 @@ Describe 'Application cache boundaries' {
         foreach ($path in @($report, (Split-Path $report))) {
             (Get-Item -LiteralPath $path).LastWriteTime = (Get-Date).AddDays(-10)
             (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
+            (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
         }
         Clear-ErrorReports
         Test-Path -LiteralPath $report | Should -BeTrue
@@ -239,6 +301,7 @@ Describe 'Application cache boundaries' {
         $report = New-CacheFile "$env:LOCALAPPDATA\Microsoft\Windows\WER\ReportArchive\old\Report.wer"
         foreach ($path in @($report, (Split-Path $report))) {
             (Get-Item -LiteralPath $path).LastWriteTime = (Get-Date).AddDays(-10)
+            (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
             (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-10)
         }
         $script:ReportAttachment = "$(Split-Path $report)\new.dmp"
@@ -500,6 +563,18 @@ Describe 'Application cache boundaries' {
         Test-Path -LiteralPath $cache | Should -BeTrue
         (Get-CleanupStats).FilesCleaned | Should -Be 0
         Test-Path -LiteralPath $script:ExportListFile | Should -BeFalse
+    }
+
+    It 'Reads the process list <Expected> times for five cache entries in dry-run <Dry>' -ForEach @(
+        @{Dry=$true;Expected=2}, @{Dry=$false;Expected=6}
+    ) {
+        # A preview asks before listing and once after sizing; a real run also asks before each removal.
+        Set-DryRunMode -Enabled $Dry
+        $files = @(foreach ($n in 1..5) { New-CacheFile "$env:APPDATA\Cursor\Cache\entry$n" })
+        Clear-MoleAppCache -Path "$env:APPDATA\Cursor\Cache" -Description 'Cursor cache' -Processes @('Cursor')
+        Should -Invoke Get-Process -Times $Expected -Exactly
+        (Get-CleanupStats).FilesCleaned | Should -Be 5
+        foreach ($file in $files) { Test-Path -LiteralPath $file | Should -Be $Dry }
     }
 
     It 'Preserves protected stores even when passed to the shared sink directly' {
@@ -819,6 +894,7 @@ Describe 'NVIDIA driver installers' {
         Set-Age "$root\DisplayDriver\560.94" 30
         Set-Age "$root\DisplayDriver\572.16" 30
         (Get-Item -LiteralPath $mixed).LastWriteTime = Get-Date
+        (Get-Item -LiteralPath $mixed).CreationTime = Get-Date
         Set-Age "$root\GameReady" 30
         Clear-NvidiaDriverInstallers
         Test-Path -LiteralPath "$root\DisplayDriver\560.94" | Should -BeFalse

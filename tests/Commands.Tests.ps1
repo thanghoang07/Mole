@@ -31,6 +31,7 @@ Describe "Clean Command" {
             $canary = Join-Path $temp "keep.tmp"
             Set-Content -LiteralPath $canary -Value "preview canary"
             (Get-Item -LiteralPath $canary).LastWriteTime = (Get-Date).AddDays(-30)
+            (Get-Item -LiteralPath $canary).CreationTime = (Get-Date).AddDays(-30)
             $start = New-Object System.Diagnostics.ProcessStartInfo
             $start.FileName = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
             $start.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $script:BinDir 'clean.ps1') + '" -DryRun'
@@ -106,6 +107,17 @@ Describe "Purge Command" {
         It "Should list artifact types in help" {
             $result = & powershell -ExecutionPolicy Bypass -File "$script:BinDir\purge.ps1" -ShowHelp 2>&1
             $result -join "`n" | Should -Match "node_modules|vendor|venv"
+        }
+    }
+}
+
+Describe "Installer Command" {
+    Context "Help Display" {
+        It "Shows help that names the scope and the Recycle Bin" {
+            $result = & powershell -ExecutionPolicy Bypass -File "$script:BinDir\installer.ps1" -ShowHelp 2>&1
+            $LASTEXITCODE | Should -Be 0
+            $result -join "`n" | Should -Match "\.msi"
+            $result -join "`n" | Should -Match "Recycle Bin"
         }
     }
 }
@@ -544,6 +556,11 @@ Describe "Remove Command" {
         It "Should mention uninstall behavior" {
             $result = & powershell -ExecutionPolicy Bypass -File "$script:BinDir\remove.ps1" -ShowHelp 2>&1
             $result -join "`n" | Should -Match "Remove Mole|PATH|config"
+        }
+
+        It "Should mention dry-run in help" {
+            $result = & powershell -ExecutionPolicy Bypass -File "$script:BinDir\remove.ps1" -ShowHelp 2>&1
+            $result -join "`n" | Should -Match "--dry-run"
         }
     }
 }

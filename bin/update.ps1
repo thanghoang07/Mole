@@ -192,7 +192,7 @@ if ($ShowHelp) {
     return
 }
 
-# The upgrade command for a copy installed by winget or Scoop,
+# The upgrade command for a copy installed by winget, Scoop or Chocolatey,
 # recognized by the folder each one installs into; $null otherwise.
 function Get-PackageManagerUpgradeCommand {
     param([string]$InstallDir)
@@ -203,6 +203,12 @@ function Get-PackageManagerUpgradeCommand {
     }
     if ($path -like "*\scoop\apps\mole\*") {
         return "scoop update mole"
+    }
+    # Chocolatey installs under $env:ChocolateyInstall, which need not be named chocolatey.
+    $chocoRoot = [string]$env:ChocolateyInstall
+    $inChocoRoot = $chocoRoot -and $path.StartsWith($chocoRoot.TrimEnd('\') + '\lib\mole\', [StringComparison]::OrdinalIgnoreCase)
+    if ($inChocoRoot -or $path -like "*\chocolatey\lib\mole\*") {
+        return "choco upgrade mole"
     }
     return $null
 }

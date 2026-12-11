@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -319,8 +320,32 @@ func TestLargeFilesViewLayout(t *testing.T) {
 	if !strings.HasPrefix(row, " ▶ ○  1. "+strings.Repeat("█", barWidth)+"  |  📄 ") || !strings.HasSuffix(row, "    4.0 GB") {
 		t.Fatalf("unexpected large-file row %q", row)
 	}
-	if !strings.Contains(view, "↑↓← | Space Select | / Filter | R Refresh | O Open | P Preview | F File | Del Recycle | Esc Back | Q/Ctrl+C Quit") {
-		t.Fatalf("unexpected large-file footer:\n%s", view)
+	for i, line := range strings.Split(view, "\n") {
+		if displayWidth(line) > 85 {
+			t.Fatalf("85-col large-files line %d overflowed: %q", i+1, line)
+		}
+	}
+	m.width = 120
+	if !strings.Contains(stripANSI(m.View()), "↑↓← | Space Select | / Filter | R Refresh | O Open | P Preview | F File | Del Recycle | Esc Back | Q/Ctrl+C Quit") {
+		t.Fatalf("unexpected wide large-file footer:\n%s", stripANSI(m.View()))
+	}
+}
+
+func TestUpdateKeyPagesAndKeepsScrollMargin(t *testing.T) {
+	entries := make([]dirEntry, 20)
+	for i := range entries {
+		entries[i] = dirEntry{Size: 1}
+	}
+	m := model{height: 16, entries: entries, selected: 8}
+	updated, _ := m.updateKey(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = updated.(model)
+	if m.selected != 13 || m.offset != 6 {
+		t.Fatalf("after Page Down got selected=%d offset=%d, want 13 and 6", m.selected, m.offset)
+	}
+	updated, _ = m.updateKey(tea.KeyMsg{Type: tea.KeyPgUp})
+	m = updated.(model)
+	if m.selected != 8 || m.offset != 6 {
+		t.Fatalf("after Page Up got selected=%d offset=%d, want 8 and 6", m.selected, m.offset)
 	}
 }
 
@@ -561,5 +586,104 @@ func TestDeleteCompletionDoesNotPromiseRecycling(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Siblings that share a long start must stay distinguishable on a narrow
+// terminal, so a row name keeps its tail rather than only its start.
+func TestNarrowRowsKeepTheTailOfLongSiblingNames(t *testing.T) {
+	names := []string{
+		"quarterly-financial-report-2023-final.xlsx",
+		"quarterly-financial-report-2024-final.xlsx",
+	}
+	m := model{
+		path:       filepath.Join(t.TempDir(), "docs"),
+		width:      70,
+		height:     30,
+		scanState:  scanComplete,
+		totalSize:  2048,
+		largeFiles: nil,
+	}
+	for _, n := range names {
+		m.entries = append(m.entries, dirEntry{Name: n, Path: filepath.Join(m.path, n), Size: 1024, State: scanComplete})
+	}
+
+	view := stripANSI(m.View())
+	for _, n := range names {
+		tail := n[len(n)-14:]
+		if rowContaining(view, tail) == "" {
+			t.Fatalf("no row keeps the tail %q of %q in:\n%s", tail, n, view)
+		}
+	}
+}
+
+func TestDirectoryViewMediumWidthHintsAnd80ColumnFit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	targetDir := "very-long-cargo-target-directory-name-for-layout-check"
+	if err := os.Mkdir(targetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(targetDir, cacheDirTagFileName), []byte(cargoCacheDirTag), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, width := range []int{80, 90, 100} {
+		m := model{
+			path:      "project",
+			width:     width,
+			height:    24,
+			totalSize: 2000,
+			scanState: scanComplete,
+			entries: []dirEntry{
+				{Name: targetDir, Path: targetDir, Size: 2000, IsDir: true, State: scanComplete},
+			},
+		}
+		out := m.View()
+		if width >= 90 && !strings.Contains(out, "🧹") {
+			t.Fatalf("width=%d missing cleanable hint 🧹:\n%s", width, out)
+		}
+		for line := range strings.SplitSeq(out, "\n") {
+			if w := displayWidth(line); w > width {
+				t.Fatalf("width=%d line exceeds width (%d > %d): %q", width, w, width, line)
+			}
+		}
+	}
+}
+
+func TestRefreshInsideDownloadsInvalidatesOverviewCacheAndHistory(t *testing.T) {
+	home := t.TempDir()
+	downloads := filepath.Join(home, "Downloads")
+	sub := filepath.Join(downloads, "sub")
+	docs := filepath.Join(home, "Documents")
+
+	var files, dirs, bytes int64
+	m := model{
+		path:              sub,
+		filesScanned:      &files,
+		dirsScanned:       &dirs,
+		bytesScanned:      &bytes,
+		overviewSizeCache: map[string]int64{downloads: 4096, docs: 8192},
+		history: []historyEntry{{
+			Path:       overviewPath,
+			IsOverview: true,
+			Entries: []dirEntry{
+				{Name: "Old Downloads (90d+)", Path: downloads, Size: 4096, IsDir: true},
+				{Name: "Documents", Path: docs, Size: 8192, IsDir: true},
+			},
+		}},
+	}
+
+	updated, _ := m.updateKey(keyRunes("r"))
+	got := updated.(model)
+	if _, ok := got.overviewSizeCache[downloads]; ok {
+		t.Fatal("refresh inside Downloads kept stale overviewSizeCache entry")
+	}
+	if got.overviewSizeCache[docs] != 8192 {
+		t.Fatalf("unrelated overviewSizeCache entry changed: %d", got.overviewSizeCache[docs])
+	}
+	if got.history[0].Entries[0].Size != -1 {
+		t.Fatalf("Old Downloads overview history row size = %d, want -1", got.history[0].Entries[0].Size)
+	}
+	if got.history[0].Entries[1].Size != 8192 {
+		t.Fatalf("unrelated overview history row size = %d, want 8192", got.history[0].Entries[1].Size)
 	}
 }

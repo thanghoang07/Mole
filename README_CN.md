@@ -9,7 +9,7 @@
   <a href="https://github.com/tw93/Mole/releases"><img src="https://img.shields.io/github/v/release/tw93/mole?filter=*-windows&include_prereleases&label=version&style=flat-square" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL_v3-blue.svg?style=flat-square" alt="License"></a>
   <a href="https://github.com/tw93/mole/commits/windows"><img src="https://img.shields.io/github/commit-activity/m/tw93/mole/windows?style=flat-square" alt="Commits"></a>
-  <a href="https://twitter.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=Twitter" alt="Twitter"></a>
+  <a href="https://x.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=x" alt="Twitter"></a>
   <a href="https://t.me/+9f9gf4ZrFSQ2OWVl"><img src="https://img.shields.io/badge/chat-Telegram-blueviolet?style=flat-square&logo=Telegram" alt="Telegram"></a>
 </div>
 
@@ -58,7 +58,7 @@ Mole 只通过这个 GitHub 仓库、Scoop 和 Windows 版官网 [mole.fit](http
 npx skills add tw93/Mole -a claude-code codex cursor -g -y
 ```
 
-喜欢用宿主自带的插件管理，Claude Code 里先 `/plugin marketplace add tw93/Mole` 再 `/plugin install mole@mole`，Codex 里先 `codex plugin marketplace add tw93/Mole` 再 `codex plugin add mole@mole`。
+喜欢用宿主自带的插件管理，Claude Code 里先 `/plugin marketplace add tw93/Mole` 再 `/plugin install mole@mole`，Codex 里先 `codex plugin marketplace add tw93/Mole` 再 `codex plugin add mole@mole`，DeepSeek Harness 里用 `dsh plugin --profile <name> add dsh-mole`。
 
 **常用命令**
 
@@ -70,6 +70,7 @@ mo optimize                  # 刷新缓存与服务
 mo analyze                   # 磁盘空间浏览
 mo status                    # 实时系统健康看板
 mo purge                     # 清理项目构建产物
+mo installer                 # 查找并删除安装包
 
 mo update                    # 检查并更新 Mole
 mo remove                    # 从这台电脑上完全卸载 Mole
@@ -84,6 +85,8 @@ mo clean --dry-run
 mo uninstall --dry-run
 mo optimize --dry-run
 mo purge --dry-run
+mo installer --dry-run
+mo remove --dry-run
 mo history
 mo history --json
 
@@ -113,10 +116,10 @@ powershell -ExecutionPolicy Bypass -File "$installDir\install.ps1" -InstallDir $
 
 ## 安全机制
 
-Mole 会删除文件，所以会先校验路径、保护系统和用户配置目录，`uninstall`、`purge` 与 `remove` 删除前都会请你确认，无法确认安全的项目一律跳过。
+Mole 会删除文件，所以会先校验路径、保护系统和用户配置目录，`uninstall`、`purge`、`installer` 与 `remove` 删除前都会请你确认，无法确认安全的项目一律跳过。
 
-- `clean`、`uninstall` 与 `purge` 会删除文件，可先用 `--dry-run` 预览，需要时加上 `--debug`
-- `clean` 与 `purge` 是永久删除，已核实的 `uninstall` 残留会放进回收站，应用自身的卸载器保留其原有行为，`mo analyze` 中删除的文件也会放进回收站，放不进回收站的大项目 Windows 会先询问是否永久删除
+- `clean`、`uninstall`、`purge`、`installer` 与 `remove` 会删除文件，可先用 `--dry-run` 预览，需要时加上 `--debug`
+- `clean` 与 `purge` 是永久删除，已核实的 `uninstall` 残留和在 `mo installer` 里选中的安装包会放进回收站，应用自身的卸载器保留其原有行为，`mo analyze` 中删除的文件也会放进回收站，放不进回收站的大项目 Windows 会先询问是否永久删除
 - 用普通用户身份运行 Mole 即可，系统级步骤只有以管理员身份运行 PowerShell 时才会执行，否则跳过
 - 可通过 `mo clean --whitelist` 保护指定路径
 - 清理操作记录在 `%USERPROFILE%\.config\mole\operations.log` 中，可通过 `mo history` 查看，或设置 `MO_NO_OPLOG=1` 禁用
@@ -187,6 +190,14 @@ mo purge --dry-run
 
 在你的项目目录里找出构建产物（`node_modules`、`target`、`build`、`dist`、`venv` 等），由你挑选要清理的项目，选择之前什么都不会勾选，扫描的目录可以用 `mo purge --paths` 配置。
 
+### 安装包清理（Installer）
+
+```powershell
+mo installer --dry-run
+```
+
+在下载文件夹里找出放了 14 天以上的 Windows 安装包（`.msi`），由你挑选要放进回收站的文件，选择之前什么都不会勾选，只列出内容确实是安装包的文件，还开着的文件会跳过。
+
 ## 社区反馈
 
 感谢所有参与 Mole 开发与维护的贡献者，去关注一下他们吧 ❤️
@@ -198,7 +209,7 @@ mo purge --dry-run
 ## 支持项目
 
 - 购买 [Mole for Windows](https://mole.fit/zh/windows) 是支持 Mole 持续开发最直接的方式
-- 如果 Mole 帮到了你，欢迎点个 Star、[分享给朋友](https://twitter.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.)，或在 GitHub 提交 Issue 和 PR
+- 如果 Mole 帮到了你，欢迎点个 Star、[分享给朋友](https://x.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.)，或在 GitHub 提交 Issue 和 PR
 - 欢迎参与贡献，先看一下 [CONTRIBUTING.md](CONTRIBUTING.md)
 - 我养了两只猫，汤圆和可乐，如果 Mole 用着顺手，欢迎投喂她们一顿 <a href="https://cats.tw93.fun?name=Mole" target="_blank">罐头 🥩</a>
 

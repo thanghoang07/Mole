@@ -222,19 +222,28 @@ function Build-TuiBinary {
     }
 }
 
-# A source refresh may use a release binary only when its source is unchanged.
-# Unknown or locally edited sources require a build, not an older tagged binary.
-function Test-TuiSourceMatchesRelease {
-    param([string]$WindowsDir, [string]$Name, [string]$Version)
+# Whether a source checkout's Git answers can be trusted: caller Git overrides
+# can redirect the worktree or index, so they count as untrusted.
+function Test-TuiSourceGitTrusted {
+    param([string]$WindowsDir)
 
     if (-not (Test-Path -LiteralPath (Join-Path $WindowsDir ".git")) -or
         -not (Get-Command git -ErrorAction SilentlyContinue)) {
         return $false
     }
-    # Caller Git overrides can redirect the worktree or index. Without a
-    # trustworthy source comparison, build locally instead of claiming parity.
     foreach ($overrideName in @("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")) {
         if ([Environment]::GetEnvironmentVariable($overrideName)) { return $false }
+    }
+    return $true
+}
+
+# A source refresh may use a release binary only when its source is unchanged.
+# Unknown or locally edited sources require a build, not an older tagged binary.
+function Test-TuiSourceMatchesRelease {
+    param([string]$WindowsDir, [string]$Name, [string]$Version)
+
+    if (-not (Test-TuiSourceGitTrusted -WindowsDir $WindowsDir)) {
+        return $false
     }
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -247,6 +256,51 @@ function Test-TuiSourceMatchesRelease {
             if ($LASTEXITCODE -eq 0) { return $true }
         }
         return $false
+    }
+    finally {
+        $ErrorActionPreference = $savedPreference
+    }
+}
+
+# Release versions a clean source may fall back to when it cannot build its own
+# tool, newest first: the tags in HEAD's history, at most three. A tag already in
+# the history makes its release that same tool minus the commits after it; the
+# next ones cover a version bump whose tag or release is not published yet.
+# Uncommitted edits to the tool return none; a local commit cannot be told apart
+# from an upstream one here.
+function Get-TuiFallbackReleaseVersions {
+    param([string]$WindowsDir, [string]$Name)
+
+    if (-not (Test-TuiSourceGitTrusted -WindowsDir $WindowsDir)) {
+        return @()
+    }
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $paths = @("cmd/$Name", "go.mod", "go.sum")
+        $dirty = & git -C $WindowsDir -c core.fsmonitor=false status --porcelain --untracked-files=all -- @paths 2>$null
+        if ($LASTEXITCODE -ne 0 -or $dirty) { return @() }
+        $tags = @(& git -C $WindowsDir tag --merged HEAD --list "V*-windows" "v*-windows" 2>$null)
+        if ($LASTEXITCODE -ne 0) { return @() }
+        # Sorted here, not by git: its version sort orders V and v tags apart, so
+        # the old v1.30.0-windows came before V1.44.0-windows.
+        $parsed = @()
+        foreach ($tag in $tags) {
+            if ([string]$tag -match '^[Vv]((\d+\.\d+\.\d+)(?:-([0-9A-Za-z.]+))?)-windows$') {
+                $parsed += [pscustomobject]@{
+                    Version    = $Matches[1]
+                    Core       = [version]$Matches[2]
+                    IsRelease  = -not $Matches[3]
+                    Prerelease = [string]$Matches[3]
+                }
+            }
+        }
+        $versions = @()
+        foreach ($entry in ($parsed | Sort-Object -Property Core, IsRelease, Prerelease -Descending)) {
+            if ($versions -notcontains $entry.Version) { $versions += $entry.Version }
+            if ($versions.Count -ge 3) { break }
+        }
+        return $versions
     }
     finally {
         $ErrorActionPreference = $savedPreference
@@ -272,10 +326,13 @@ function Ensure-TuiBinary {
         $Version = Get-MoleVersionFromScriptFile -WindowsDir $WindowsDir
     }
 
+    $mismatchMessage = "The downloaded $Name tool did not match its published checksum and was deleted. Run 'mo update' and try again, or report it at https://github.com/tw93/Mole/issues."
     $restoreResult = "unavailable"
+    $restoreTried = $false
+    $sourceInstall = Test-Path -LiteralPath (Join-Path $WindowsDir ".git")
     try {
-        $sourceInstall = Test-Path -LiteralPath (Join-Path $WindowsDir ".git")
         if ((-not $Refresh -and -not $sourceInstall) -or (Test-TuiSourceMatchesRelease -WindowsDir $WindowsDir -Name $Name -Version $Version)) {
+            $restoreTried = $true
             $restoreResult = Restore-PrebuiltTuiBinary -Name $Name -WindowsDir $WindowsDir -DestinationPath $DestinationPath -Version $Version
         }
     }
@@ -288,7 +345,7 @@ function Ensure-TuiBinary {
     # A checksum mismatch means the published file is not the one released;
     # stop here instead of quietly building something else.
     if ($restoreResult -eq "mismatch") {
-        Write-TuiBinaryStatus "The downloaded $Name tool did not match its published checksum and was deleted. Run 'mo update' and try again, or report it at https://github.com/tw93/Mole/issues." -Color Red
+        Write-TuiBinaryStatus $mismatchMessage -Color Red
         return $null
     }
 
@@ -300,6 +357,37 @@ function Ensure-TuiBinary {
         }
         catch {
             Write-TuiBinaryStatus "Failed to prepare $Name tool: $_" -Color Yellow
+        }
+    }
+
+    # A clean source install that could not build its tool would otherwise have
+    # none, or fail every refresh, until a release matched it again: every commit
+    # to cmd/ after a tag left Go-less installs without status and analyze. The
+    # newest verified release in HEAD's history is what zip, winget and Scoop
+    # users run, so it is used instead, over an existing copy too; a failed
+    # download leaves that copy in place.
+    if ($sourceInstall) {
+        try {
+            foreach ($fallbackVersion in @(Get-TuiFallbackReleaseVersions -WindowsDir $WindowsDir -Name $Name)) {
+                if ($restoreTried -and $fallbackVersion -eq $Version) { continue }
+                $fallbackResult = Restore-PrebuiltTuiBinary -Name $Name -WindowsDir $WindowsDir -DestinationPath $DestinationPath -Version $fallbackVersion
+                if ($fallbackResult -eq "ok") {
+                    if (Get-Command go -ErrorAction SilentlyContinue) {
+                        Write-TuiBinaryStatus "Building $Name failed, so the v$fallbackVersion release build is used." -Color Yellow
+                    }
+                    else {
+                        Write-TuiBinaryStatus "Using the v$fallbackVersion release build of $Name." -Color Gray
+                    }
+                    return $DestinationPath
+                }
+                if ($fallbackResult -eq "mismatch") {
+                    Write-TuiBinaryStatus $mismatchMessage -Color Red
+                    return $null
+                }
+            }
+        }
+        catch {
+            Write-TuiBinaryStatus "Failed to restore prebuilt $Name tool: $_" -Color Yellow
         }
     }
 

@@ -9,12 +9,26 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// lastAccessTracked answers once per run whether NTFS records file openings; a
+// missing or unreadable value is unknown, which claims nothing.
+var lastAccessTracked = sync.OnceValue(func() bool {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\FileSystem`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = key.Close() }()
+	value, _, err := key.GetIntegerValue("NtfsDisableLastAccessUpdate")
+	return err == nil && accessTrackedFrom(value)
+})
 
 // isLinkEntry reports a junction or symbolic link. Go reports these name
 // surrogate reparse points without the directory bit, so a walk that only
@@ -38,6 +52,9 @@ func isLinkEntry(entry fs.DirEntry) bool {
 }
 
 func lastAccessTime(info fs.FileInfo) time.Time {
+	if scanned, ok := info.(scanFileInfo); ok {
+		return filetimeToTime(scanned.record.LastAccessTime)
+	}
 	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	if !ok {
 		return time.Time{}
@@ -334,6 +351,9 @@ func requireRecycleBinVolume(absPath string) ([]uint16, error) {
 // diskSize reads the attributes FindNextFile already returned; only a
 // placeholder, sparse or compressed file costs one extra metadata query.
 func diskSize(path string, info fs.FileInfo) int64 {
+	if scanned, ok := info.(scanFileInfo); ok {
+		return onDiskSize(path, scanned.record.Size, scanned.record.Attributes, compressedFileSize)
+	}
 	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	if !ok {
 		return info.Size()

@@ -41,6 +41,17 @@ func TestIsProtectedPathAcrossVolumeSpellings(t *testing.T) {
 		`E:\$Recycle.Bin`,
 		`E:\$Recycle.Bin\S-1-5-21\file`,
 		`E:\System Volume Information`,
+		`C:\PerfLogs`,
+		`C:\PerfLogs\System\Diagnostics`,
+		`E:\Boot\BCD`,
+		`C:\$WinREAgent\Scratch`,
+		`C:\pagefile.sys`,
+		`E:\pagefile.sys`,
+		`E:\swapfile.sys`,
+		`D:\HIBERFIL.SYS`,
+		`C:\Projects`,
+		`\\?\C:\Projects`,
+		`\\?\Volume{12345678-1234-1234-1234-123456789abc}\Projects`,
 		``,
 	}
 	for _, path := range protected {
@@ -52,6 +63,9 @@ func TestIsProtectedPathAcrossVolumeSpellings(t *testing.T) {
 	allowed := []string{
 		`C:\Projects\Windows`,
 		`D:\data\Program Files`,
+		`E:\Projects`,
+		`E:\pagefile.sys.bak`,
+		`\\localhost\share\pagefile.txt`,
 		`\\localhost\share\work`,
 		`\\?\Volume{12345678-1234-1234-1234-123456789abc}\data\work`,
 		`C:\Users\me\Downloads\node_modules`,
@@ -76,6 +90,9 @@ func TestIsProtectedPathFollowsEnvironmentFolders(t *testing.T) {
 	t.Setenv("WINDIR", sysRoot)
 	t.Setenv("ProgramFiles", programs)
 	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("OneDrive", filepath.Join(root, "Cloud", "OneDrive"))
+	t.Setenv("OneDriveConsumer", "")
+	t.Setenv("OneDriveCommercial", "")
 
 	for _, path := range []string{
 		profile,
@@ -84,13 +101,40 @@ func TestIsProtectedPathFollowsEnvironmentFolders(t *testing.T) {
 		filepath.Join(sysRoot, "System32"),
 		filepath.Join(programs, "Vendor", "app.exe"),
 		filepath.Join(local, "Docker", "wsl", "disk.vhdx"),
+		// The head of the user's own tree: the folders Windows creates in the profile,
+		// AppData's three stores, a OneDrive root and the Mole app's own folders.
+		filepath.Join(profile, "Downloads"),
+		filepath.Join(profile, "Documents"),
+		filepath.Join(profile, "desktop"),
+		filepath.Join(profile, "Pictures"),
+		filepath.Join(profile, "Videos"),
+		filepath.Join(profile, "Music"),
+		filepath.Join(profile, "AppData"),
+		local,
+		filepath.Join(profile, "AppData", "Roaming"),
+		filepath.Join(profile, "AppData", "LocalLow"),
+		filepath.Join(profile, "OneDrive"),
+		filepath.Join(profile, "OneDrive - Contoso"),
+		filepath.Join(root, "Cloud", "OneDrive"),
+		filepath.Join(local, "Mole"),
+		filepath.Join(local, "Mole", "logs", "crash.log"),
+		filepath.Join(local, "Tw93.Mole", "current"),
 	} {
 		if !isProtectedPath(path) {
 			t.Errorf("isProtectedPath(%q) = false, expected true", path)
 		}
 	}
 	for _, path := range []string{
-		filepath.Join(profile, "Downloads"),
+		// What a user keeps inside those folders can still be deleted.
+		filepath.Join(profile, "Downloads", "old.iso"),
+		filepath.Join(profile, "Documents", "Taxes"),
+		filepath.Join(profile, "OneDrive", "Old photos"),
+		filepath.Join(root, "Cloud", "OneDrive", "Old photos"),
+		filepath.Join(profile, "OneDriveBackup"),
+		filepath.Join(profile, "source"),
+		filepath.Join(local, "Vendor"),
+		filepath.Join(local, "MoleTools"),
+		filepath.Join(root, "Data", "Documents"),
 		filepath.Join(local, "Temp"),
 		filepath.Join(root, "Apps2"),
 	} {
@@ -393,4 +437,54 @@ func TestRecycleReviewRechecksNewProtectedChild(t *testing.T) {
 	if err := guard(); err == nil {
 		t.Fatal("new protected child accepted")
 	}
+}
+
+func TestIsProtectedPathRejectsTrailingDotsAdsAndExtendedPrefixes(t *testing.T) {
+	home := `C:\Users\Alice`
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", home+`\AppData\Local`)
+	t.Setenv("SystemDrive", "C:")
+
+	cases := []string{
+		`C:\Users\Alice\Desktop.`,
+		`C:\Users\Alice\Desktop `,
+		`\\?\C:\Users\Alice\Desktop`,
+		`\\?\C:\Users\Alice\Desktop.`,
+		`\\?\C:\Users\Alice`,
+		`\\?\C:\Users\Alice\AppData\Local`,
+		`\\?\C:\Users\Alice\AppData\Local\Docker\wsl`,
+		`C:\Users\Default.\NTUSER.DAT`,
+		`D:\Windows.`,
+		`D:\Windows.\System32`,
+		`C:\Windows\System32:stream`,
+		`D:\Temp\file.txt:ads`,
+		`D:\Temp\...\child`,
+	}
+	for _, p := range cases {
+		if !isProtectedPath(p) {
+			t.Errorf("isProtectedPath(%q) = false, want true", p)
+		}
+	}
+	if isProtectedPath(`D:\Projects\cache\item.tmp`) {
+		t.Errorf("isProtectedPath rejected ordinary data path")
+	}
+}
+
+func FuzzIsProtectedPath(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		`C:\`,
+		`C:\Windows\System32`,
+		`\\?\C:\Windows.`,
+		`\\?\UNC\server\share\Windows`,
+		`\\?\GLOBALROOT\Device\HarddiskVolume1\Windows`,
+		`C:\Users\Alice\Desktop.`,
+		`D:\Temp\file:stream`,
+		`D:\Projects\foo`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, p string) {
+		_ = isProtectedPath(p)
+	})
 }

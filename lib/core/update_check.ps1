@@ -5,7 +5,7 @@ function Test-MoleUpdateNoticeAllowed {
     param([string]$CommandName, [string[]]$Arguments)
     if (-not (Test-MoleInteractiveOutput) -or [Console]::IsErrorRedirected) { return $false }
     if ($env:MOLE_DRY_RUN -eq '1') { return $false }
-    if ($CommandName -and $CommandName -notin @('clean', 'uninstall', 'optimize', 'purge', 'analyze', 'status')) { return $false }
+    if ($CommandName -and $CommandName -notin @('clean', 'uninstall', 'optimize', 'purge', 'installer', 'analyze', 'status')) { return $false }
     foreach ($argument in $Arguments) {
         if ($argument -match '^--?(json|ndjson|watch|help|h|version|v|list|dry-run|whitelist)([=:]|$)') { return $false }
     }
@@ -19,6 +19,11 @@ function Get-MoleAvailableVersion {
     if ($Method -eq 'Scoop') {
         $data = Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/ScoopInstaller/Main/master/bucket/mole.json' -TimeoutSec 10 -Headers $headers
         $versions = @($data.version)
+    }
+    elseif ($Method -eq 'Chocolatey') {
+        # The community feed answers only in Atom XML; IsApproved skips a version still in moderation.
+        $feed = Invoke-WebRequest -UseBasicParsing -Uri "https://community.chocolatey.org/api/v2/Packages()?`$filter=Id%20eq%20'mole'%20and%20IsLatestVersion%20and%20IsApproved&`$select=Version" -TimeoutSec 10 -Headers @{ 'User-Agent' = 'Mole-CLI-Windows' }
+        $versions = @([regex]::Matches([string]$feed.Content, '<d:Version>([^<]*)</d:Version>') | ForEach-Object { $_.Groups[1].Value })
     }
     elseif ($Method -eq 'winget') {
         $data = Invoke-RestMethod -Uri 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/t/tw93/MoleCLI' -TimeoutSec 10 -Headers $headers
@@ -96,7 +101,7 @@ function Start-MoleUpdateCheck {
         # A short-lived hidden worker survives a quick menu exit; the foreground
         # never waits for networking. Every argument is a quoted literal.
         $module = Join-Path $RootDir 'lib\core\update_check.ps1'
-        $quoted = @($module, $path, $key, $Method) | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+        $quoted = @($module, $path, $key, $Method) | ForEach-Object { "'" + [regex]::Replace($_, "['\u2018\u2019\u201A\u201B]", '$&$&') + "'" }
         $command = "`$ErrorActionPreference='Stop'; `$ProgressPreference='SilentlyContinue'; . $($quoted[0]); Invoke-MoleUpdateLookup -Path $($quoted[1]) -Key $($quoted[2]) -Method $($quoted[3])"
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
         $start = New-Object Diagnostics.ProcessStartInfo
@@ -122,6 +127,7 @@ function Get-MoleUpdateNotice {
     switch ($Context.Method) {
         'winget' { $action = 'run winget upgrade tw93.MoleCLI' }
         'Scoop' { $action = 'run scoop update mole' }
+        'Chocolatey' { $action = 'run choco upgrade mole' }
         'Source' { $action = 'run mo update' }
         default { $action = "download https://github.com/tw93/Mole/releases/tag/V$($state.Latest)-windows" }
     }

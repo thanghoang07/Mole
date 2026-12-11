@@ -9,7 +9,7 @@
   <a href="https://github.com/tw93/Mole/releases"><img src="https://img.shields.io/github/v/release/tw93/mole?filter=*-windows&include_prereleases&label=version&style=flat-square" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL_v3-blue.svg?style=flat-square" alt="License"></a>
   <a href="https://github.com/tw93/mole/commits/windows"><img src="https://img.shields.io/github/commit-activity/m/tw93/mole/windows?style=flat-square" alt="Commits"></a>
-  <a href="https://twitter.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=Twitter" alt="Twitter"></a>
+  <a href="https://x.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=x" alt="Twitter"></a>
   <a href="https://t.me/+9f9gf4ZrFSQ2OWVl"><img src="https://img.shields.io/badge/chat-Telegram-blueviolet?style=flat-square&logo=Telegram" alt="Telegram"></a>
 </div>
 
@@ -58,7 +58,7 @@ Ou installez le skill vous-même. Avec lui, Claude Code, Codex, Cursor et les au
 npx skills add tw93/Mole -a claude-code codex cursor -g -y
 ```
 
-En plugin de l'hôte : dans Claude Code `/plugin marketplace add tw93/Mole` puis `/plugin install mole@mole`, dans Codex `codex plugin marketplace add tw93/Mole` puis `codex plugin add mole@mole`.
+En plugin de l'hôte : dans Claude Code `/plugin marketplace add tw93/Mole` puis `/plugin install mole@mole`, dans Codex `codex plugin marketplace add tw93/Mole` puis `codex plugin add mole@mole`, dans DeepSeek Harness `dsh plugin --profile <name> add dsh-mole`.
 
 **Commandes principales**
 
@@ -70,6 +70,7 @@ mo optimize                  # Actualiser les caches et services
 mo analyze                   # Explorateur visuel de disque
 mo status                    # Tableau de bord de santé système en direct
 mo purge                     # Nettoyer les fichiers de build de projets
+mo installer                 # Trouver et supprimer les fichiers d'installation
 
 mo update                    # Mettre à jour Mole
 mo remove                    # Supprimer Mole de ce PC
@@ -84,6 +85,8 @@ mo clean --dry-run
 mo uninstall --dry-run
 mo optimize --dry-run
 mo purge --dry-run
+mo installer --dry-run
+mo remove --dry-run
 mo history
 mo history --json
 
@@ -113,10 +116,10 @@ Ajoutez `-CreateShortcut` pour créer une entrée dans le menu Démarrer. Pour d
 
 ## Sécurité
 
-Mole peut supprimer des fichiers ; il valide donc les chemins et protège les emplacements du système et du profil. `uninstall`, `purge` et `remove` demandent une confirmation avant de supprimer quoi que ce soit. Quand Mole ne peut pas prouver qu'un élément peut être modifié sans risque, il l'ignore.
+Mole peut supprimer des fichiers ; il valide donc les chemins et protège les emplacements du système et du profil. `uninstall`, `purge`, `installer` et `remove` demandent une confirmation avant de supprimer quoi que ce soit. Quand Mole ne peut pas prouver qu'un élément peut être modifié sans risque, il l'ignore.
 
-- `clean`, `uninstall` et `purge` suppriment des fichiers : prévisualisez toujours leurs actions avec `--dry-run`, complété au besoin de `--debug`
-- `clean` et `purge` suppriment définitivement ; les restes vérifiés d'`uninstall` vont dans la Corbeille, le désinstalleur de l'application conserve son propre comportement, et les fichiers supprimés dans `mo analyze` vont aussi dans la Corbeille, sauf les éléments trop volumineux pour elle, que Windows propose de supprimer définitivement
+- `clean`, `uninstall`, `purge`, `installer` et `remove` suppriment des fichiers : prévisualisez toujours leurs actions avec `--dry-run`, complété au besoin de `--debug`
+- `clean` et `purge` suppriment définitivement ; les restes vérifiés d'`uninstall` et les installateurs choisis dans `mo installer` vont dans la Corbeille, le désinstalleur de l'application conserve son propre comportement, et les fichiers supprimés dans `mo analyze` vont aussi dans la Corbeille, sauf les éléments trop volumineux pour elle, que Windows propose de supprimer définitivement
 - Exécutez Mole avec votre compte utilisateur habituel ; les étapes au niveau système sont ignorées sauf si PowerShell est lancé en tant qu'administrateur
 - Protégez des chemins avec `mo clean --whitelist`
 - Les opérations de nettoyage sont consignées dans `%USERPROFILE%\.config\mole\operations.log` ; consultez-les avec `mo history` ou désactivez la journalisation avec `MO_NO_OPLOG=1`
@@ -187,6 +190,14 @@ mo purge --dry-run
 
 Repère les artefacts de build (`node_modules`, `target`, `build`, `dist`, `venv`, et plus) dans vos dossiers de projets et vous laisse choisir les projets à nettoyer ; rien n'est sélectionné tant que vous n'avez pas choisi. Configurez les dossiers analysés avec `mo purge --paths`.
 
+### Fichiers d'installation (Installer)
+
+```powershell
+mo installer --dry-run
+```
+
+Repère les paquets Windows Installer (`.msi`) présents dans votre dossier Téléchargements depuis au moins 14 jours et vous laisse choisir ceux à placer dans la Corbeille ; rien n'est sélectionné tant que vous n'avez pas choisi. Seuls les fichiers dont le contenu est une vraie base d'installation sont listés, et un fichier encore ouvert est ignoré.
+
 ## Communauté
 
 Merci à tous ceux qui contribuent au développement de Mole. Allez les suivre ❤️
@@ -198,7 +209,7 @@ Merci à tous ceux qui contribuent au développement de Mole. Allez les suivre �
 ## Soutenir le projet
 
 - L'achat de [Mole for Windows](https://mole.fit/fr/windows) est le moyen le plus direct d'encourager le développement continu de Mole
-- Si Mole vous rend service, laissez-lui une étoile, [partagez-le](https://twitter.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.) ou proposez une issue / PR
+- Si Mole vous rend service, laissez-lui une étoile, [partagez-le](https://x.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.) ou proposez une issue / PR
 - Les contributions sont les bienvenues ; lisez d'abord [CONTRIBUTING.md](CONTRIBUTING.md)
 - J'ai deux chattes, TangYuan et Coke, et si Mole vous simplifie la vie, n'hésitez pas à leur offrir <a href="https://cats.tw93.fun?name=Mole" target="_blank">une boîte de pâtée 🥩</a>
 

@@ -1,6 +1,6 @@
 # Open-source research for the Windows CLI
 
-What Mole CLI (Windows) learns from open-source Windows cleanup, uninstall, maintenance and disk tools: rules and failure modes, never code. Mole for Windows ran these studies from 2026-09-24 for its own surfaces and keeps its notes in its own record; this file holds the public, CLI-side reading of the same repositories. Current policy stays in [AGENTS.md](../AGENTS.md), cross-product decisions in [SYNC.md](../SYNC.md); this file is the evidence and the queue.
+What Mole CLI (Windows) learns from open-source Windows cleanup, uninstall, maintenance and disk tools: rules and failure modes, never code. Mole for Windows ran these studies from 2026-09-24 for its own surfaces and keeps its notes in its own record; this file holds the public, CLI-side reading of the same repositories. Current policy stays in [AGENTS.md](../AGENTS.md) and the area rules in `.claude/rules/`, cross-product decisions in [SYNC.md](../SYNC.md); this file is the evidence and the queue.
 
 ## Repositories and baselines
 
@@ -69,7 +69,7 @@ Baseline: this branch at `541bea53`. Earlier studies read these repositories aga
 3. `mo clean` and `mo uninstall` exit 0 after a partial failure. `mole.ps1` copies `$LASTEXITCODE` only for analyze, status and history; `bin/uninstall.ps1` prints "Uninstall incomplete" but sets no exit code. Scripts cannot tell a complete run from an incomplete one. Decided: `mo uninstall` now exits 1 when an app fails or keeps its uninstall entry. `mo clean` keeps exit 0, because locked files skipped on a recurring run are normal and would read as failures.
 4. The uninstall command is not reread before launch. `bin/uninstall.ps1` builds the launch from the strings captured at inventory; a registration rewritten between selection and launch runs unreviewed. The window is short in a CLI, but the app already refuses a changed command. Landed: the entry is reread right before launch and a changed command is logged as failed and not run.
 5. Retrim covers only the system drive (`bin/optimize.ps1`, `Optimize-Volume -DriveLetter $systemDriveLetter`). Windows-Maintenance-Tool and the app trim every fixed SSD volume and skip hard disks. Failure is already reported as failure. Landed: other lettered fixed NTFS or ReFS volumes are retrimmed when they sit on one partition of a healthy SSD; any inventory failure adds nothing.
-6. Sparse and NTFS-compressed files (VHDX, WSL images, CompactOS trees) are shown at apparent size. Read `GetCompressedFileSize` only when the SPARSE or COMPRESSED attribute is set, through a `FILE_READ_ATTRIBUTES` handle so Defender does not scan the file (the dust approach). Hard links are counted per link, the same gap gdu and dust have; dedup only where it changes what the user sees. Landed for sparse and compressed files through `GetCompressedFileSizeW`; hard links are still counted per link.
+6. Sparse and NTFS-compressed files (VHDX, WSL images, CompactOS trees) are shown at apparent size. Read `GetCompressedFileSize` only when the SPARSE or COMPRESSED attribute is set, through a `FILE_READ_ATTRIBUTES` handle so Defender does not scan the file (the dust approach). Landed for sparse and compressed files through `GetCompressedFileSizeW`. On 2026-11-15, source-only Analyze work also counts each NTFS file ID once per volume and scan. Later hard-link entries show 0 B. The Windows tests and the 500,000 and 1,000,000-file benchmarks are in [the development record](development-record.md). The change has no release receipt.
 
 ### Clean target candidates (measure first, owner guard required)
 
@@ -90,5 +90,4 @@ Baseline: this branch at `541bea53`. Earlier studies read these repositories aga
 ### Open for measurement
 
 - Recycle Bin icon: the app now notifies Explorer after a handle move; the CLI recycles through `ITransferSource::RecycleItem`, which may already refresh. Recycle one file into an empty bin with the desktop visible before deciding.
-- Whether `Remove-SafeItem` reports a sharing violation (error 32) as in use rather than a generic failure.
 - Winget-AutoUpdate v3.0.0 final release; Opera named profiles and Dawn leaves once Opera installs in the VM.

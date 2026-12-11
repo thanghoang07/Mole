@@ -152,7 +152,6 @@ Initialize-MoleVisualDefaults
 # ============================================================================
 $script:Config = @{
     TempFileAgeDays        = 7       # Temp file retention (days)
-    OrphanAgeDays          = 60      # Orphaned data retention (days)
     MaxParallelJobs        = 15      # Parallel job limit
     LogAgeDays             = 7       # Log retention (days)
     CrashReportAgeDays     = 7       # Crash report retention (days)
@@ -171,12 +170,24 @@ $script:DefaultWhitelistPatterns = @(
     "$env:APPDATA\Microsoft\Windows\Recent"            # Recent files (used by shell)
     "$env:USERPROFILE\.vscode\extensions"              # VS Code extensions
     "$env:USERPROFILE\.nuget"                          # NuGet packages
-    "$env:USERPROFILE\.cargo"                          # Rust packages
-    "$env:USERPROFILE\.rustup"                         # Rust toolchain
+    # Cargo and rustup: everything but the download copies Clear-RustCaches
+    # takes (registry\cache, rustup downloads). registry\src is what an offline
+    # build compiles against, as Mole CLI (macOS) keeps it.
+    "$env:USERPROFILE\.cargo\bin"                      # Installed Rust binaries
+    "$env:USERPROFILE\.cargo\registry\index"           # Crate index
+    "$env:USERPROFILE\.cargo\registry\src"             # Extracted crate sources
+    "$env:USERPROFILE\.cargo\git"                      # Git dependencies
+    "$env:USERPROFILE\.rustup\toolchains"              # Rust toolchains
+    "$env:USERPROFILE\.rustup\update-hashes"           # rustup state
     "$env:USERPROFILE\.m2\repository"                  # Maven repository
     "$env:USERPROFILE\.gradle\caches\modules-2\files-*" # Gradle modules
     "$env:USERPROFILE\.ollama\models"                  # Ollama AI models
-    "$env:LOCALAPPDATA\JetBrains"                      # JetBrains IDEs
+    # JetBrains keeps caches, index and logs here beside Local History, the one
+    # record of the user's own edits; only Local History stays whitelisted, so
+    # Clear-IdeCaches can take caches and index (Mole for Windows' scope).
+    "$env:LOCALAPPDATA\JetBrains\*\LocalHistory*"      # JetBrains Local History
+    # Toolbox installs the IDEs it manages under its own folder (apps\...).
+    "$env:LOCALAPPDATA\JetBrains\Toolbox"              # JetBrains Toolbox and its IDEs
 )
 
 # ============================================================================
@@ -232,6 +243,16 @@ $script:CleanProtectedPathSegments = @(
     "IndexedDB"
     "Sessions"
     "Local Extension Settings"
+    # Extension state beside the profile caches: MV3 background scripts, their
+    # registrations and settings. Mole Mac's Clean once offered ScriptCache and
+    # broke extensions; no Windows rule lists these, the guard keeps it so.
+    "Sync Extension Settings"
+    "Managed Extension Settings"
+    "Extension State"
+    "Extension Rules"
+    "Extension Scripts"
+    "Service Worker\ScriptCache"
+    "Service Worker\Database"
     "Sync Data"
     "Service Worker\CacheStorage"
     "Adobe\Common\Team Projects Cache"
@@ -243,8 +264,13 @@ $script:CleanProtectedPathSegments = @(
     ".claude\projects"
     ".claude\file-history"
     ".claude\history.jsonl"
+    ".claude\plans"
+    ".claude\tasks"
+    ".claude\plugins"
+    ".claude\skills"
     ".codex\sessions"
     ".codex\archived_sessions"
+    ".codex\auth.json"
     ".codex\history.jsonl"
 )
 
@@ -434,6 +460,9 @@ namespace Mole {
 # list still protects the long path a walk yields. Normalized forms are built
 # once per distinct entry, not once per candidate.
 $script:MoleProtectedPathFormCache = @{}
+# The UWP Packages root for each LOCALAPPDATA value, so a candidate check does
+# not run Join-Path again.
+$script:MolePackagesRootCache = @{}
 
 function Get-MoleProtectedPathForms {
     param([string]$Protected)
@@ -479,10 +508,23 @@ function Test-MoleProtectedPathForm {
         return $true
     }
 
+    # A tree walk checks every entry against every protected entry, so read the
+    # forms Get-MoleProtectedPathForms already built straight from its cache.
+    # A function call per protected entry cost more than all the comparisons.
+    $formCache = $script:MoleProtectedPathFormCache
+
     # UWP data stays protected. Only automatic clean may reach the named Teams
     # WebView profile's three disposable leaves; user whitelist rules still win.
-    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
-        foreach ($packages in (Get-MoleProtectedPathForms -Protected (Join-Path $env:LOCALAPPDATA 'Packages'))) {
+    $localAppData = $env:LOCALAPPDATA
+    if (-not [string]::IsNullOrWhiteSpace($localAppData)) {
+        $packagesRoot = $script:MolePackagesRootCache[$localAppData]
+        if ($null -eq $packagesRoot) {
+            $packagesRoot = Join-Path $localAppData 'Packages'
+            $script:MolePackagesRootCache[$localAppData] = $packagesRoot
+        }
+        $forms = $formCache[$packagesRoot]
+        if ($null -eq $forms) { $forms = Get-MoleProtectedPathForms -Protected $packagesRoot }
+        foreach ($packages in $forms) {
             if ($normalizedPath -eq $packages -or $normalizedPath.StartsWith($packages + '\', [StringComparison]::OrdinalIgnoreCase)) {
                 $relative = $normalizedPath.Substring($packages.Length)
                 $teamsCache = '^\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams\\EBWebView\\[^\\]+\\(Cache|Code Cache|GPUCache)(\\|$)'
@@ -496,7 +538,9 @@ function Test-MoleProtectedPathForm {
             continue
         }
 
-        foreach ($normalizedProtected in (Get-MoleProtectedPathForms -Protected $protected)) {
+        $forms = $formCache[$protected]
+        if ($null -eq $forms) { $forms = Get-MoleProtectedPathForms -Protected $protected }
+        foreach ($normalizedProtected in $forms) {
             if ($normalizedPath -eq $normalizedProtected) {
                 return $true
             }
@@ -508,7 +552,9 @@ function Test-MoleProtectedPathForm {
             continue
         }
 
-        foreach ($normalizedProtected in (Get-MoleProtectedPathForms -Protected $protected)) {
+        $forms = $formCache[$protected]
+        if ($null -eq $forms) { $forms = Get-MoleProtectedPathForms -Protected $protected }
+        foreach ($normalizedProtected in $forms) {
             if ($normalizedPath -eq $normalizedProtected -or
                 $normalizedPath.StartsWith("$normalizedProtected\", [StringComparison]::OrdinalIgnoreCase)) {
                 return $true
@@ -516,6 +562,67 @@ function Test-MoleProtectedPathForm {
         }
     }
     return $false
+}
+
+function Convert-MoleProtectionPathForm {
+    param([string]$Path)
+
+    $p = $Path
+    if ($p.StartsWith('\\?\UNC\', [StringComparison]::OrdinalIgnoreCase) -or
+        $p.StartsWith('\\.\UNC\', [StringComparison]::OrdinalIgnoreCase) -or
+        $p.StartsWith('\??\UNC\', [StringComparison]::OrdinalIgnoreCase)) {
+        $p = '\\' + $p.Substring(8)
+    }
+    elseif ($p.StartsWith('\\?\', [StringComparison]::OrdinalIgnoreCase) -or
+        $p.StartsWith('\\.\', [StringComparison]::OrdinalIgnoreCase) -or
+        $p.StartsWith('\??\', [StringComparison]::OrdinalIgnoreCase)) {
+        $p = $p.Substring(4)
+    }
+    elseif ($p -in @('\\?', '\\.', '\??')) {
+        return ''
+    }
+    return $p.TrimEnd('\')
+}
+
+function Test-MoleHasUnsafePathAlias {
+    param([string]$NormalizedPath)
+
+    if ($NormalizedPath.StartsWith('GLOBALROOT', [StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+    # Alternate Data Streams (':' outside the drive letter prefix) are never
+    # legitimate cleanup targets and can mask a protected leaf name on pwsh 7.
+    $afterDrive = if ($NormalizedPath.Length -ge 2 -and $NormalizedPath[1] -eq ':') {
+        $NormalizedPath.Substring(2)
+    }
+    else {
+        $NormalizedPath
+    }
+    if ($afterDrive.IndexOf(':') -ge 0) {
+        return $true
+    }
+    return $false
+}
+
+function Get-MoleTrimmedSegmentPath {
+    param([string]$NormalizedPath)
+
+    if (-not ($NormalizedPath.Contains('.\') -or $NormalizedPath.Contains(' \') -or
+            $NormalizedPath.EndsWith('.') -or $NormalizedPath.EndsWith(' '))) {
+        return $NormalizedPath
+    }
+    $parts = $NormalizedPath.Split('\')
+    for ($i = 0; $i -lt $parts.Length; $i++) {
+        $seg = $parts[$i]
+        if ([string]::IsNullOrEmpty($seg)) { continue }
+        if ($i -eq 0 -and $seg.Length -eq 2 -and $seg[1] -eq ':') { continue }
+        $trimmed = $seg.TrimEnd('.', ' ')
+        if ($trimmed.Length -eq 0) {
+            return $null
+        }
+        $parts[$i] = $trimmed
+    }
+    return ($parts -join '\')
 }
 
 function Test-ProtectedPath {
@@ -531,14 +638,26 @@ function Test-ProtectedPath {
 
     try {
         $fullPath = [System.IO.Path]::GetFullPath($Path)
-        $normalizedPath = $fullPath.TrimEnd('\')
+        $normalizedPath = Convert-MoleProtectionPathForm -Path $fullPath
     }
     catch {
         return $true
     }
 
-    # The typed spelling first, including protected prefixes and segments.
+    if ([string]::IsNullOrWhiteSpace($normalizedPath) -or (Test-MoleHasUnsafePathAlias -NormalizedPath $normalizedPath)) {
+        return $true
+    }
+
+    # The typed spelling first, including protected prefixes, segments, and
+    # Win32 trailing-dot/space component aliases.
     if (Test-MoleProtectedPathForm -NormalizedPath $normalizedPath) {
+        return $true
+    }
+    $trimmedPath = Get-MoleTrimmedSegmentPath -NormalizedPath $normalizedPath
+    if ($null -eq $trimmedPath) {
+        return $true
+    }
+    if ($trimmedPath -ne $normalizedPath -and (Test-MoleProtectedPathForm -NormalizedPath $trimmedPath)) {
         return $true
     }
 
@@ -556,7 +675,10 @@ function Test-ProtectedPath {
         # A path that exists but cannot be resolved could name any target.
         return $true
     }
-    $resolvedPath = $alias.Path.TrimEnd('\')
+    $resolvedPath = Convert-MoleProtectionPathForm -Path $alias.Path
+    if ([string]::IsNullOrWhiteSpace($resolvedPath) -or (Test-MoleHasUnsafePathAlias -NormalizedPath $resolvedPath)) {
+        return $true
+    }
     if ($resolvedPath -eq $normalizedPath) {
         return $false
     }
@@ -708,16 +830,27 @@ function Format-ByteSize {
     #>
     param([long]$Bytes)
     
+    # A value that rounds to 1024 at the printed precision is the next unit's
+    # 1 (1048064 bytes is "1.0MB", not "1,024KB"). TB has no next unit.
     if ($Bytes -ge 1TB) {
         return "{0:N2}TB" -f ($Bytes / 1TB)
     }
     elseif ($Bytes -ge 1GB) {
+        if ([math]::Round($Bytes / 1GB, 2, [MidpointRounding]::AwayFromZero) -ge 1024) {
+            return "{0:N2}TB" -f ($Bytes / 1TB)
+        }
         return "{0:N2}GB" -f ($Bytes / 1GB)
     }
     elseif ($Bytes -ge 1MB) {
+        if ([math]::Round($Bytes / 1MB, 1, [MidpointRounding]::AwayFromZero) -ge 1024) {
+            return "{0:N2}GB" -f ($Bytes / 1GB)
+        }
         return "{0:N1}MB" -f ($Bytes / 1MB)
     }
     elseif ($Bytes -ge 1KB) {
+        if ([math]::Round($Bytes / 1KB, 0, [MidpointRounding]::AwayFromZero) -ge 1024) {
+            return "{0:N1}MB" -f ($Bytes / 1MB)
+        }
         return "{0:N0}KB" -f ($Bytes / 1KB)
     }
     else {
@@ -736,7 +869,8 @@ function Get-ConfigPath {
     #>
     $path = $script:Config.ConfigPath
     if (-not (Test-Path $path)) {
-        New-Item -ItemType Directory -Path $path -Force | Out-Null
+        # A preview must run where state cannot be written.
+        try { New-Item -ItemType Directory -Path $path -Force | Out-Null } catch { Write-Debug "Config directory not created: $path" }
     }
     return $path
 }
@@ -748,7 +882,7 @@ function Get-CachePath {
     #>
     $path = $script:Config.CachePath
     if (-not (Test-Path $path)) {
-        New-Item -ItemType Directory -Path $path -Force | Out-Null
+        try { New-Item -ItemType Directory -Path $path -Force | Out-Null } catch { Write-Debug "Cache directory not created: $path" }
     }
     return $path
 }

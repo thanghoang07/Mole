@@ -43,7 +43,8 @@ $script:CacheDir = "$env:USERPROFILE\.cache\mole"
 # v5: sparse Store packages a desktop app registers are no longer listed.
 # v6: preserve registered identities independently of content retention; protect Game Bar.
 # v7: require readable manifest evidence before listing a Store package.
-$script:AppCacheFile = "$script:CacheDir\app_scan_cache_v7.json"
+# v8: stamp a registry-subkey fingerprint so newly installed or removed apps invalidate the cache.
+$script:AppCacheFile = "$script:CacheDir\app_scan_cache_v8.json"
 $script:CacheTTLHours = 24
 
 # A vendor EstimatedSize above this is measured against the install folder (#1717).
@@ -166,13 +167,18 @@ function Test-MoleInstallContentFree {
                     $entry = $enumerator.Current
                     if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
                     if ($entry.Attributes -band [IO.FileAttributes]::Directory) {
-                        if ($entry.Name -in @('roms', 'saves', 'states', 'bios', 'games', 'gog games', 'steamapps')) { return $false }
+                        # .egstore sits in every game the Epic Games Launcher installs; savegames is where
+                        # Ubisoft Connect keeps local saves inside its own install folder.
+                        if ($entry.Name -in @('roms', 'saves', 'savegames', 'states', 'bios', 'games', 'gog games', 'steamapps', '.egstore')) { return $false }
                         if ($index -eq 0) {
                             if ($folders.Count -ge 257) { return $false }
                             $folders.Add($entry.FullName)
                         }
                     } elseif ($entry.Name -like 'goggame-*.info' -or
-                        $entry.Name -in @('galaxy-2.0.db', 'libraryfolder.vdf')) { return $false }
+                        $entry.Name -in @('galaxy-2.0.db', 'libraryfolder.vdf') -or
+                        # A virtual disk is a whole system the user built, whatever its name: WSL's ext4.vhdx
+                        # (Rancher Desktop keeps its own beside the app), Hyper-V, VMware and VirtualBox disks.
+                        $entry.Extension -in @('.vhdx', '.vhd', '.vmdk', '.vdi')) { return $false }
                 }
             } finally { $enumerator.Dispose() }
             if (-not (Test-MolePathSnapshot -Snapshot $snapshot)) { return $false }
@@ -384,6 +390,16 @@ function Get-RegistryAppSize {
     return [PSCustomObject]@{ SizeKB = $EstimatedKB; Checked = $true }
 }
 
+# A search splits on whitespace and needs every word, read literally, so "Fan Control"
+# finds "FanControl" and a typed [ or * means itself.
+function Test-AppNameMatchesSearch {
+    param([string]$Name, [string]$Search)
+    foreach ($word in ($Search -split '\s+')) {
+        if ($word -and $Name.IndexOf($word, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    }
+    return $true
+}
+
 # One Uninstall registry entry as an app, or $null for entries Settings > Apps hides.
 function ConvertFrom-UninstallEntry {
     param($Entry)
@@ -394,6 +410,8 @@ function ConvertFrom-UninstallEntry {
     if ([string]::IsNullOrWhiteSpace($displayName)) { return $null }
     if (-not $uninstallString -and -not $quietString) { return $null }
     if (Test-UninstallEntryFlag $Entry 'SystemComponent') { return $null }
+    # NoRemove is the publisher saying this entry is not to be uninstalled.
+    if (Test-UninstallEntryFlag $Entry 'NoRemove') { return $null }
     if (Test-UninstallEntryIsUpdate $Entry) { return $null }
     $displayName = $displayName.Trim()
     if (Test-ProtectedApp $displayName) { return $null }
@@ -793,6 +811,59 @@ function Invoke-MoleUninstallProcess {
     }
 }
 
+# A Steam game registers `steam.exe steam://uninstall/<id>`, which only hands the
+# request to the Steam client: started while Steam is closed it is the client and
+# never exits, and while Steam runs it exits before the user answers Steam's own
+# dialog. Its exit says nothing, so Mole starts it without waiting and without
+# asking for elevation, then watches the game's entry for up to ten minutes (Mole for
+# Windows SteamRemovalWait).
+function Test-MoleSteamHandOff {
+    param($Launch)
+    $file = [string](Get-MoleProperty $Launch 'FilePath')
+    $arguments = [string](Get-MoleProperty $Launch 'Arguments')
+    return ([IO.Path]::GetFileName($file) -ieq 'steam.exe') -and ($arguments.Trim().Trim('"') -match '^steam://uninstall/\d+$')
+}
+
+function Start-MoleSteamHandOff {
+    param([string]$FilePath, [string[]]$ArgumentList)
+    $null = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -ErrorAction Stop
+}
+
+function Wait-MoleSteamRemoval {
+    param([string]$KeyPath, [ValidateRange(1, 600000)][int]$TimeoutMilliseconds = 600000, [int]$PollMilliseconds = 2000)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        if (Test-UninstallEntryGone -KeyPath $KeyPath) { return $true }
+        if ($clock.Elapsed.TotalMilliseconds -ge $TimeoutMilliseconds) { return $false }
+        Start-Sleep -Milliseconds $PollMilliseconds
+    }
+}
+
+# Windows Installer runs one installation at a time and holds
+# Global\_MSIExecute while it does; msiexec started meanwhile fails at once with
+# 1618. Idle, the mutex does not exist, and one that exists but cannot be opened
+# is an installation too (Mole for Windows WaitForInstallerAsync).
+function Test-MoleInstallerBusy {
+    param([string]$Name = 'Global\_MSIExecute')
+    $mutex = $null
+    try {
+        if (-not [Threading.Mutex]::TryOpenExisting($Name, [ref]$mutex)) { return $false }
+        $mutex.Dispose()
+        return $true
+    }
+    catch [UnauthorizedAccessException] { return $true }
+    catch { return $false }
+}
+
+# Waits up to ten minutes, then lets msiexec run so the result shows what it said.
+function Wait-MoleInstallerIdle {
+    param([ValidateRange(1, 600000)][int]$TimeoutMilliseconds = 600000, [int]$PollMilliseconds = 2000)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ((Test-MoleInstallerBusy) -and $clock.Elapsed.TotalMilliseconds -lt $TimeoutMilliseconds) {
+        Start-Sleep -Milliseconds $PollMilliseconds
+    }
+}
+
 function Test-UninstallEntryGone {
     param([string]$KeyPath)
 
@@ -844,6 +915,44 @@ function Get-AppxInstallSizeKB {
     catch { return $null }
 }
 
+function Get-UninstallInventoryFingerprint {
+    try {
+        $lines = New-Object 'System.Collections.Generic.List[string]'
+        $specs = @(
+            @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'),
+            @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'),
+            @([Microsoft.Win32.RegistryHive]::CurrentUser,  [Microsoft.Win32.RegistryView]::Registry64, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'),
+            @([Microsoft.Win32.RegistryHive]::CurrentUser,  [Microsoft.Win32.RegistryView]::Registry32, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'),
+            @([Microsoft.Win32.RegistryHive]::CurrentUser,  [Microsoft.Win32.RegistryView]::Default,    'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages')
+        )
+        foreach ($spec in $specs) {
+            $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey($spec[0], $spec[1])
+            try {
+                $subKey = $baseKey.OpenSubKey($spec[2], $false)
+                if ($null -ne $subKey) {
+                    try {
+                        $names = $subKey.GetSubKeyNames()
+                        [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
+                        $lines.Add("$($spec[0])|$($spec[1])|$($spec[2]):" + ($names -join "`n"))
+                    }
+                    finally { $subKey.Dispose() }
+                }
+            }
+            finally { $baseKey.Dispose() }
+        }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n---`n"))
+            return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()
+        }
+        finally { $sha.Dispose() }
+    }
+    catch {
+        Write-Debug "Could not fingerprint uninstall registry: $($_.Exception.Message)"
+        return $null
+    }
+}
+
 function Get-InstalledApplications {
     <#
     .SYNOPSIS
@@ -851,8 +960,10 @@ function Get-InstalledApplications {
     #>
     param([switch]$ForceRescan, [switch]$Quiet)
 
-    # Check cache
-    if (-not $ForceRescan -and (Test-Path $script:AppCacheFile)) {
+    # Check cache only when the registry-subkey fingerprint matches, so newly
+    # installed or removed apps never hide behind a stale TTL window.
+    $fingerprint = Get-UninstallInventoryFingerprint
+    if (-not $ForceRescan -and $fingerprint -and (Test-Path $script:AppCacheFile)) {
         $cacheInfo = Get-Item $script:AppCacheFile
         $cacheAge = (Get-Date) - $cacheInfo.LastWriteTime
 
@@ -861,7 +972,12 @@ function Get-InstalledApplications {
             Write-Debug "Loading from cache..."
             try {
                 $cached = [System.IO.File]::ReadAllText($script:AppCacheFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-                return $cached
+                if ($null -ne $cached -and $cached.PSObject.Properties['Fingerprint'] -and
+                    ([string]$cached.Fingerprint) -eq $fingerprint -and
+                    $cached.PSObject.Properties['Apps']) {
+                    return @($cached.Apps)
+                }
+                Write-Debug "App scan cache fingerprint changed, rescanning..."
             }
             catch {
                 Write-Debug "Cache read failed, rescanning..."
@@ -973,12 +1089,24 @@ function Get-InstalledApplications {
     $apps = $apps | Sort-Object -Property SizeKB -Descending
 
     # Cache results
-    if (-not (Test-Path $script:CacheDir)) {
-        New-Item -ItemType Directory -Path $script:CacheDir -Force | Out-Null
+    # A failed write only costs the next scan its speed.
+    try {
+        if (-not (Test-Path $script:CacheDir)) {
+            New-Item -ItemType Directory -Path $script:CacheDir -Force | Out-Null
+        }
+        # UTF-8 explicitly: Set-Content in Windows PowerShell 5.1 writes the ANSI
+        # code page, which cannot hold most non-ASCII app names.
+        if ($fingerprint) {
+            $payload = [ordered]@{
+                Fingerprint = $fingerprint
+                Apps        = @($apps)
+            }
+            [System.IO.File]::WriteAllText($script:AppCacheFile, [string]($payload | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+        }
     }
-    # UTF-8 explicitly: Set-Content in Windows PowerShell 5.1 writes the ANSI
-    # code page, which cannot hold most non-ASCII app names.
-    [System.IO.File]::WriteAllText($script:AppCacheFile, [string]($apps | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+    catch {
+        Write-Debug "App scan cache not written: $($_.Exception.Message)"
+    }
 
     return $apps
 }
@@ -1141,7 +1269,7 @@ function Show-AppSelectionMenu {
                     if ($searchTerm) {
                         # One match is a single object, and strict mode has no
                         # .Count on it; keep the filtered list an array.
-                        $filteredApps = @($Apps | Where-Object { $_.Name -like "*$searchTerm*" })
+                        $filteredApps = @($Apps | Where-Object { Test-AppNameMatchesSearch -Name $_.Name -Search $searchTerm })
                     }
                     else {
                         $filteredApps = $Apps
@@ -1327,7 +1455,9 @@ function Uninstall-SelectedApps {
             Write-Host "  $esc[90mWould uninstall with $(Get-UninstallMethodDescription -App $app)$esc[0m"
             Show-UninstallChargeLimitNote -App $app
             $folder = [string](Get-MoleProperty $app 'InstallLocation')
-            if ($app.Source -ne "WindowsStore" -and (Test-MoleLeftoverOwnership -Path $folder -App $app -Preview)) {
+            # A Steam game's folder stays with Steam in a real run, so the preview lists none.
+            $steamHandOff = $app.Source -ne "WindowsStore" -and (Test-MoleSteamHandOff -Launch (Get-UninstallLaunch -App $app))
+            if ($app.Source -ne "WindowsStore" -and -not $steamHandOff -and (Test-MoleLeftoverOwnership -Path $folder -App $app -Preview)) {
                 $guard = { param($candidate) Test-MoleLeftoverOwnership -Path $candidate -App $app -Preview }
                 $null = Remove-SafeItem -Path $folder -Description "Leftover files to Recycle Bin" -Recurse -Recycle -Guard $guard
             }
@@ -1375,6 +1505,13 @@ function Uninstall-SelectedApps {
                 $failCount++
                 continue
             }
+            # Wait out another installation first, so the checks below read the
+            # registry as it is once Windows Installer is free (an upgrade it was
+            # running may have replaced this entry).
+            if ((Get-MoleProperty $launch 'Kind') -eq 'msi' -and (Test-MoleInstallerBusy)) {
+                Write-Host -NoNewline " $esc[90m(waiting for another installation)$esc[0m"
+                Wait-MoleInstallerIdle
+            }
             # An uninstaller an earlier row ran may already have removed this
             # entry; that is done, not a changed command. Without one, the app
             # may have moved to a new entry (a self-update), so it is not done.
@@ -1403,25 +1540,38 @@ function Uninstall-SelectedApps {
                 $startArgs.ArgumentList = $launch.Arguments
             }
             $ranUninstaller = $true
-            $process = Invoke-MoleUninstallProcess @startArgs
-            $exitCode = Get-MoleProperty $process 'ExitCode'
+            $steamHandOff = Test-MoleSteamHandOff -Launch $launch
+            if ($steamHandOff) {
+                Start-MoleSteamHandOff @startArgs
+                $null = Wait-MoleSteamRemoval -KeyPath ([string](Get-MoleProperty $app 'RegistryKey'))
+                $outcome = 'removed by Steam'
+                $pendingOutcome = 'still installed, Steam did not remove it within ten minutes'
+            }
+            else {
+                $process = Invoke-MoleUninstallProcess @startArgs
+                $exitCode = Get-MoleProperty $process 'ExitCode'
+                $outcome = "exit code $exitCode"
+                $pendingOutcome = "still installed, exit code $exitCode"
+            }
 
             # A cancelled, failed or still-running uninstall leaves its entry behind, and
             # then the install folder is still the app's: nothing is removed.
             if (-not (Test-UninstallEntryGone -KeyPath ([string](Get-MoleProperty $app 'RegistryKey')))) {
-                Write-MoleOperation -Action "FAILED" -Path $app.Name -Detail (Get-UninstallOperationDetail -App $app -Outcome "still installed, exit code $exitCode" -Launch $launch)
-                Write-Host " $esc[33m(still installed, exit code $exitCode)$esc[0m"
+                Write-MoleOperation -Action "FAILED" -Path $app.Name -Detail (Get-UninstallOperationDetail -App $app -Outcome $pendingOutcome -Launch $launch)
+                Write-Host " $esc[33m($pendingOutcome)$esc[0m"
                 $remainingCount++
                 continue
             }
 
-            Write-MoleOperation -Action "UNINSTALLED" -Path $app.Name -Detail (Get-UninstallOperationDetail -App $app -Outcome "exit code $exitCode" -Launch $launch)
+            Write-MoleOperation -Action "UNINSTALLED" -Path $app.Name -Detail (Get-UninstallOperationDetail -App $app -Outcome $outcome -Launch $launch)
             Write-Host " $esc[32m$($script:Icons.Success)$esc[0m"
             $successCount++
 
-            # Clean leftover files
+            # Clean leftover files. A Steam game's folder sits in a Steam library, which
+            # Steam owns: what it leaves there is the user's (mods, saves), never Mole's
+            # to recycle (Mole for Windows drops the folder for Steam games too).
             $folder = [string](Get-MoleProperty $app 'InstallLocation')
-            if (Test-MoleLeftoverOwnership -Path $folder -App $app) {
+            if (-not $steamHandOff -and (Test-MoleLeftoverOwnership -Path $folder -App $app)) {
                 Write-Host "  $esc[90mMoving leftover files to Recycle Bin...$esc[0m"
                 $guard = { param($candidate) Test-MoleLeftoverOwnership -Path $candidate -App $app }
                 $null = Remove-SafeItem -Path $folder -Description "Leftover files to Recycle Bin" -Recurse -Recycle -Guard $guard
@@ -1481,6 +1631,14 @@ function Main {
     if ($DryRun) {
         $env:MOLE_DRY_RUN = "1"
         Set-DryRunMode -Enabled $true
+    }
+
+    # Without a console there is no list to pick from, so a preview shows what
+    # --list shows. JSON output stays one array, without the summary.
+    if ($script:MoleDryRunMode -and -not (Test-MoleInteractiveOutput)) {
+        Show-UninstallList -ForceRescan:$Rescan
+        if (-not (Test-UninstallListAsJson)) { Show-SummaryBlock -Heading 'Dry run complete - no changes made' }
+        return
     }
 
     # Clear screen

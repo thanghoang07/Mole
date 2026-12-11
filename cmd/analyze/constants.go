@@ -11,7 +11,6 @@ const (
 	scanPathInlineMinWidth = 24
 	largeFileWarmupMinSize = 1 << 20
 	defaultViewport        = 12
-	overviewWalkTimeout    = 30 * time.Second
 	fastWalkTimeout        = 5 * time.Minute
 	maxConcurrentOverview  = 8
 	batchUpdateSize        = 100
@@ -190,7 +189,7 @@ var spinnerFrames = []string{"⠖", "⠲", "⠴", "⠦"}
 const (
 	colorPurple     = "\033[0;35m"
 	colorPurpleBold = "\033[1;35m"
-	colorGray       = "\033[0;38;5;244m"
+	colorGray       = "\033[0;2m"
 	colorRed        = "\033[0;31m"
 	colorYellow     = "\033[0;33m"
 	colorGreen      = "\033[0;32m"

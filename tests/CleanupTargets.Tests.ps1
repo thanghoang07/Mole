@@ -83,6 +83,11 @@ Describe 'Protected system cleanup does not disturb services' {
         Mock Remove-SafeItems {}
         Mock Remove-SafeItem { $true }
         Mock Start-Process {}
+        # The Delivery Optimization row deletes through the service's CIM
+        # provider, not a Mole helper. Answer for the provider, or this real
+        # (non-dry) run asks Windows to delete the machine's own cache.
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -like 'MSFT_DeliveryOptimization*' }
+        Mock Invoke-CimMethod {}
     }
     It 'Never stops, starts or restarts FontCache or Windows Update during system cleanup' {
         Invoke-SystemCleanup
@@ -111,8 +116,10 @@ Describe 'Game media scope' {
                 New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
                 Set-Content -LiteralPath $path -Value 'fixture'
                 (Get-Item -LiteralPath $path).LastWriteTime = (Get-Date).AddDays(-100)
+                (Get-Item -LiteralPath $path).CreationTime = (Get-Date).AddDays(-100)
             }
             (Get-Item -LiteralPath $paths[3]).LastWriteTime = Get-Date
+            (Get-Item -LiteralPath $paths[3]).CreationTime = Get-Date
             Mock Start-Section {}
             Mock Stop-Section {}
             Mock Remove-SafeItems {}

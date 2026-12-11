@@ -9,7 +9,7 @@
   <a href="https://github.com/tw93/Mole/releases"><img src="https://img.shields.io/github/v/release/tw93/mole?filter=*-windows&include_prereleases&label=version&style=flat-square" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL_v3-blue.svg?style=flat-square" alt="License"></a>
   <a href="https://github.com/tw93/mole/commits/windows"><img src="https://img.shields.io/github/commit-activity/m/tw93/mole/windows?style=flat-square" alt="Commits"></a>
-  <a href="https://twitter.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=Twitter" alt="Twitter"></a>
+  <a href="https://x.com/HiTw93"><img src="https://img.shields.io/badge/follow-Tw93-red?style=flat-square&logo=x" alt="Twitter"></a>
   <a href="https://t.me/+9f9gf4ZrFSQ2OWVl"><img src="https://img.shields.io/badge/chat-Telegram-blueviolet?style=flat-square&logo=Telegram" alt="Telegram"></a>
 </div>
 
@@ -58,7 +58,7 @@ Mole распространяется только через этот репо�
 npx skills add tw93/Mole -a claude-code codex cursor -g -y
 ```
 
-Как плагин хоста: в Claude Code `/plugin marketplace add tw93/Mole`, затем `/plugin install mole@mole`, в Codex `codex plugin marketplace add tw93/Mole`, затем `codex plugin add mole@mole`.
+Как плагин хоста: в Claude Code `/plugin marketplace add tw93/Mole`, затем `/plugin install mole@mole`, в Codex `codex plugin marketplace add tw93/Mole`, затем `codex plugin add mole@mole`, в DeepSeek Harness `dsh plugin --profile <name> add dsh-mole`.
 
 **Запуск**
 
@@ -70,6 +70,7 @@ mo optimize                  # Обновить кеши и службы
 mo analyze                   # Наглядный обозреватель диска
 mo status                    # Панель состояния системы в реальном времени
 mo purge                     # Удалить артефакты сборки проектов
+mo installer                 # Найти и удалить файлы установщиков
 
 mo update                    # Обновить Mole
 mo remove                    # Удалить Mole с этого ПК
@@ -84,6 +85,8 @@ mo clean --dry-run
 mo uninstall --dry-run
 mo optimize --dry-run
 mo purge --dry-run
+mo installer --dry-run
+mo remove --dry-run
 mo history
 mo history --json
 
@@ -113,10 +116,10 @@ powershell -ExecutionPolicy Bypass -File "$installDir\install.ps1" -InstallDir $
 
 ## Безопасность
 
-Mole умеет удалять файлы, поэтому он проверяет пути и защищает системные расположения и профиль пользователя. `uninstall`, `purge` и `remove` запрашивают подтверждение перед любым удалением. Если Mole не может убедиться, что объект безопасно изменять, он пропускает его.
+Mole умеет удалять файлы, поэтому он проверяет пути и защищает системные расположения и профиль пользователя. `uninstall`, `purge`, `installer` и `remove` запрашивают подтверждение перед любым удалением. Если Mole не может убедиться, что объект безопасно изменять, он пропускает его.
 
-- `clean`, `uninstall` и `purge` могут удалять файлы, поэтому сначала просматривайте их с `--dry-run`, а при необходимости добавляйте `--debug`
-- `clean` и `purge` удаляют безвозвратно; проверенные остатки `uninstall` попадают в Корзину, собственный деинсталлятор приложения сохраняет своё поведение, а файлы, удалённые в `mo analyze`, также попадают в Корзину, кроме слишком больших для неё объектов, которые Windows предлагает удалить безвозвратно
+- `clean`, `uninstall`, `purge`, `installer` и `remove` могут удалять файлы, поэтому сначала просматривайте их с `--dry-run`, а при необходимости добавляйте `--debug`
+- `clean` и `purge` удаляют безвозвратно; проверенные остатки `uninstall` и установщики, выбранные в `mo installer`, попадают в Корзину, собственный деинсталлятор приложения сохраняет своё поведение, а файлы, удалённые в `mo analyze`, также попадают в Корзину, кроме слишком больших для неё объектов, которые Windows предлагает удалить безвозвратно
 - Запускайте Mole от обычного пользователя; шаги системного уровня пропускаются, если PowerShell запущен не от имени администратора
 - Защищайте пути через `mo clean --whitelist`
 - Действия по очистке записываются в `%USERPROFILE%\.config\mole\operations.log`; просмотреть их можно командой `mo history`, а отключить запись можно переменной `MO_NO_OPLOG=1`
@@ -187,6 +190,14 @@ mo purge --dry-run
 
 Находит артефакты сборки (`node_modules`, `target`, `build`, `dist`, `venv` и другие) в папках ваших проектов и позволяет выбрать, какие проекты очистить; пока вы не сделаете выбор, ничего не отмечено. Настроить сканируемые папки можно командой `mo purge --paths`.
 
+### Файлы установщиков (Installer)
+
+```powershell
+mo installer --dry-run
+```
+
+Находит пакеты Windows Installer (`.msi`), которые лежат в папке «Загрузки» не меньше 14 дней, и позволяет выбрать, какие из них переместить в Корзину; пока вы ничего не выбрали, ничего не отмечено. В списке только файлы, содержимое которых действительно является базой установщика, а ещё открытый файл пропускается.
+
 ## Сообщество
 
 Спасибо всем, кто помогал создавать Mole. Подпишитесь на них! ❤️
@@ -198,7 +209,7 @@ mo purge --dry-run
 ## Поддержать проект
 
 - Самый прямой способ поддержать разработку Mole: приобрести [Mole for Windows](https://mole.fit/windows)
-- Если Mole вам помог, поставьте звезду, [расскажите о нём](https://twitter.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.) или откройте issue либо PR
+- Если Mole вам помог, поставьте звезду, [расскажите о нём](https://x.com/intent/tweet?url=https://github.com/tw93/Mole/tree/windows&text=Mole%20-%20Deep%20clean%20and%20optimize%20your%20Windows%20PC.) или откройте issue либо PR
 - Вклад в проект приветствуется; сначала прочитайте [CONTRIBUTING.md](CONTRIBUTING.md)
 - У меня двое котов, TangYuan и Coke; если Mole хоть немного облегчил вам жизнь, можете угостить их <a href="https://cats.tw93.fun?name=Mole" target="_blank">консервами 🥩</a>
 

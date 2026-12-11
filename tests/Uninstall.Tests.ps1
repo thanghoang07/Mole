@@ -161,6 +161,63 @@ Describe "Uninstall selection under strict mode" {
         Should -Invoke Read-Host -Times 0 -Exactly
         Should -Invoke Uninstall-SelectedApps -Times 0 -Exactly
     }
+
+    Context "Dry run without a console" {
+        BeforeEach {
+            $script:SavedDryRunEnv = $env:MOLE_DRY_RUN
+            Mock Show-UninstallList {}
+            Mock Show-SummaryBlock {}
+            Mock Test-UninstallListAsJson { $false }
+            Mock Test-MoleInteractiveOutput { $false }
+        }
+
+        AfterEach {
+            $env:MOLE_DRY_RUN = $script:SavedDryRunEnv
+            Set-DryRunMode -Enabled $false
+        }
+
+        It "Lists the inventory instead of opening the selection list" {
+            $DryRun = $true
+
+            & { Set-StrictMode -Version Latest; Main }
+
+            Should -Invoke Show-UninstallList -Times 1 -Exactly
+            Should -Invoke Show-SummaryBlock -Times 1 -Exactly -ParameterFilter { $Heading -eq 'Dry run complete - no changes made' }
+            Should -Invoke Show-AppSelectionMenu -Times 0 -Exactly
+            Should -Invoke Read-Host -Times 0 -Exactly
+            Should -Invoke Uninstall-SelectedApps -Times 0 -Exactly
+        }
+
+        It "Keeps piped output to the JSON array alone" {
+            $DryRun = $true
+            Mock Test-UninstallListAsJson { $true }
+
+            & { Set-StrictMode -Version Latest; Main }
+
+            Should -Invoke Show-UninstallList -Times 1 -Exactly
+            Should -Invoke Show-SummaryBlock -Times 0 -Exactly
+        }
+
+        It "Opens the selection list for a dry run in a console" {
+            $DryRun = $true
+            Mock Test-MoleInteractiveOutput { $true }
+            Mock Show-AppSelectionMenu { return @() }
+
+            & { Set-StrictMode -Version Latest; Main }
+
+            Should -Invoke Show-AppSelectionMenu -Times 1 -Exactly
+            Should -Invoke Show-UninstallList -Times 0 -Exactly
+        }
+
+        It "Still needs the selection list for a real run" {
+            Mock Show-AppSelectionMenu { return @() }
+
+            & { Set-StrictMode -Version Latest; Main }
+
+            Should -Invoke Show-AppSelectionMenu -Times 1 -Exactly
+            Should -Invoke Show-UninstallList -Times 0 -Exactly
+        }
+    }
 }
 
 Describe "Install folder eligibility" {
@@ -254,7 +311,7 @@ Describe 'Generic game content in install folders' {
         $script:ContentApp = [pscustomobject]@{RegistryKey='selected';MergedKeys=@()}
     }
     It 'Keeps a content folder <Name> inside an otherwise ordinary install' -TestCases @(
-        @{Name='roms'}, @{Name='saves'}, @{Name='states'}, @{Name='bios'}, @{Name='games'}, @{Name='gog games'}
+        @{Name='roms'}, @{Name='saves'}, @{Name='savegames'}, @{Name='states'}, @{Name='bios'}, @{Name='games'}, @{Name='gog games'}
     ) {
         param($Name)
         $root = New-TestFolder ('Emulator ' + $Name)
@@ -263,13 +320,16 @@ Describe 'Generic game content in install folders' {
     }
     It 'Keeps content markers at the root or below one wrapper: <Marker>' -TestCases @(
         @{Marker='goggame-42.info'}, @{Marker='galaxy-2.0.db'},
-        @{Marker='OneGame\goggame-42.info'}, @{Marker='Library\steamapps'}, @{Marker='Library\libraryfolder.vdf'}
+        @{Marker='OneGame\goggame-42.info'}, @{Marker='Library\steamapps'}, @{Marker='Library\libraryfolder.vdf'},
+        @{Marker='.egstore'}, @{Marker='Fortnite\.egstore'},
+        @{Marker='ext4.vhdx'}, @{Marker='distro-data\ext4.vhdx'},
+        @{Marker='machines\dev.vhdx'}, @{Marker='Windows 11.vmdk'}, @{Marker='images\Ubuntu.VDI'}, @{Marker='backup.vhd'}
     ) {
         param($Marker)
         $root = New-TestFolder ('Launcher ' + $Marker.Replace('\', '_'))
         $path = Join-Path $root $Marker
         New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
-        if ($Marker -like '*steamapps') { New-Item -ItemType Directory -Path $path -Force | Out-Null }
+        if ($Marker -like '*steamapps' -or $Marker -like '*.egstore') { New-Item -ItemType Directory -Path $path -Force | Out-Null }
         else { [IO.File]::WriteAllText($path,'content marker') }
         Test-MoleLeftoverOwnership $root $script:ContentApp | Should -BeFalse
     }
@@ -341,6 +401,8 @@ Describe "Uninstalling registry apps" {
         Mock Get-MoleInstallOwners { @{ Complete = $true; Owners = @() } }
         # The launch recheck has its own Describe.
         Mock Test-UninstallLaunchCurrent { $true }
+        # A real installation on the test machine must not hold an MSI case for ten minutes.
+        Mock Test-MoleInstallerBusy { $false }
         Mock Remove-AppxPackage { throw "Remove-AppxPackage must not run" }
 
         $script:AppFolder = New-TestFolder -Name "Contoso Tool"
@@ -369,6 +431,90 @@ Describe "Uninstalling registry apps" {
         Should -Invoke Remove-SafeItem -Times 0 -Exactly
         Should -Invoke Invoke-MoleUninstallProcess -Times 1 -Exactly
         Should -Invoke Start-Process -Times 0 -Exactly
+    }
+
+    Context "Steam games" {
+        BeforeEach {
+            $script:SteamFolder = New-TestFolder -Name "Steam"
+            $script:SteamExe = Join-Path $script:SteamFolder "steam.exe"
+            Set-Content -Path $script:SteamExe -Value "steam"
+            $script:SteamKey = New-TestUninstallKey -Name "Steam App 440" -Values @{ DisplayName = "Team Fortress 2"; UninstallString = "`"$script:SteamExe`" steam://uninstall/440" }
+            $script:SteamApp = [PSCustomObject]@{
+                Name = "Team Fortress 2"; Source = "Registry"; UninstallString = "`"$script:SteamExe`" steam://uninstall/440"
+                InstallLocation = $null; RegistryKey = $script:SteamKey; PackageFullName = $null
+            }
+        }
+
+        It "Hands the game to Steam without waiting on steam.exe and succeeds once Steam removed it" {
+            # Started while Steam is closed, steam.exe is the client and never exits.
+            Mock Start-MoleSteamHandOff { Remove-Item -LiteralPath $script:SteamKey -Recurse -Force }
+            Mock Wait-MoleSteamRemoval { $true }
+
+            Uninstall-SelectedApps -Apps @($script:SteamApp)
+
+            Should -Invoke Invoke-MoleUninstallProcess -Times 0 -Exactly
+            Should -Invoke Start-MoleSteamHandOff -Times 1 -Exactly -ParameterFilter {
+                $FilePath -eq $script:SteamExe -and ($ArgumentList -join " ") -eq "steam://uninstall/440"
+            }
+            Should -Invoke Wait-MoleSteamRemoval -Times 1 -Exactly -ParameterFilter { $KeyPath -eq $script:SteamKey }
+            $script:MoleUninstallIncomplete | Should -BeFalse
+        }
+
+        It "Leaves what Steam kept in the library folder, such as mods, after the game is gone" {
+            $game = Join-Path $script:SteamFolder "steamapps\common\Team Fortress 2"
+            New-Item -ItemType Directory -Path (Join-Path $game "Mods") -Force | Out-Null
+            $script:SteamApp.InstallLocation = $game
+            Mock Start-MoleSteamHandOff { Remove-Item -LiteralPath $script:SteamKey -Recurse -Force }
+            Mock Wait-MoleSteamRemoval { $true }
+
+            Uninstall-SelectedApps -Apps @($script:SteamApp)
+
+            $script:MoleUninstallIncomplete | Should -BeFalse
+            Should -Invoke Remove-SafeItem -Times 0 -Exactly
+        }
+
+        It "Previews no leftover folder for a game that is handed to Steam" {
+            $game = Join-Path $script:SteamFolder "steamapps\common\Team Fortress 2"
+            New-Item -ItemType Directory -Path (Join-Path $game "Mods") -Force | Out-Null
+            $script:SteamApp.InstallLocation = $game
+            Mock Start-MoleSteamHandOff { throw "Steam must not start in a dry run" }
+            Set-DryRunMode -Enabled $true
+            try {
+                Uninstall-SelectedApps -Apps @($script:SteamApp)
+            }
+            finally {
+                Set-DryRunMode -Enabled $false
+            }
+
+            Should -Invoke Remove-SafeItem -Times 0 -Exactly
+            Should -Invoke Start-MoleSteamHandOff -Times 0 -Exactly
+        }
+
+        It "Reports the game still installed when Steam did not remove it in time" {
+            Mock Start-MoleSteamHandOff { }
+            Mock Wait-MoleSteamRemoval { $false }
+
+            Uninstall-SelectedApps -Apps @($script:SteamApp)
+
+            Should -Invoke Invoke-MoleUninstallProcess -Times 0 -Exactly
+            Should -Invoke Remove-SafeItem -Times 0 -Exactly
+            $script:MoleUninstallIncomplete | Should -BeTrue
+        }
+
+        It "Treats only steam.exe with a steam://uninstall/ game id as a hand-off" {
+            Test-MoleSteamHandOff -Launch ([pscustomobject]@{ FilePath = $script:SteamExe; Arguments = 'steam://uninstall/440' }) | Should -BeTrue
+            Test-MoleSteamHandOff -Launch ([pscustomobject]@{ FilePath = $script:SteamExe; Arguments = '"steam://uninstall/440"' }) | Should -BeTrue
+            # The Steam client's own NSIS uninstaller keeps its window and its wait.
+            Test-MoleSteamHandOff -Launch ([pscustomobject]@{ FilePath = (Join-Path $script:SteamFolder 'uninstall.exe'); Arguments = '' }) | Should -BeFalse
+            Test-MoleSteamHandOff -Launch ([pscustomobject]@{ FilePath = $script:SteamExe; Arguments = 'steam://rungameid/440' }) | Should -BeFalse
+            Test-MoleSteamHandOff -Launch ([pscustomobject]@{ FilePath = (Join-Path $script:SteamFolder 'other.exe'); Arguments = 'steam://uninstall/440' }) | Should -BeFalse
+        }
+
+        It "Waits for the entry to go and gives up at the deadline" {
+            Wait-MoleSteamRemoval -KeyPath $script:SteamKey -TimeoutMilliseconds 60 -PollMilliseconds 10 | Should -BeFalse
+            Remove-Item -LiteralPath $script:SteamKey -Recurse -Force
+            Wait-MoleSteamRemoval -KeyPath $script:SteamKey -TimeoutMilliseconds 60 -PollMilliseconds 10 | Should -BeTrue
+        }
     }
 
     It "Runs an unrecognised uninstaller exactly once, as registered" {
@@ -705,10 +851,25 @@ Describe "Scanning installed apps" {
     ) {
         param($Hours, $Expected)
         New-Item -ItemType Directory -Path $script:CacheDir -Force | Out-Null
-        @([pscustomobject]@{Name='Cached app';Source='Registry'}) |
-            ConvertTo-Json | Set-Content -LiteralPath $script:AppCacheFile -Encoding UTF8
+        Mock Get-UninstallInventoryFingerprint { 'fp-fixed' }
+        ([ordered]@{ Fingerprint = 'fp-fixed'; Apps = @([pscustomobject]@{Name='Cached app';Source='Registry'}) }) |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $script:AppCacheFile -Encoding UTF8
         [IO.File]::SetLastWriteTime($script:AppCacheFile, (Get-Date).AddHours($Hours))
         @(Get-InstalledApplications -Quiet).Count | Should -Be $Expected
+    }
+
+    It 'Rescans a fresh inventory cache when the Uninstall registry fingerprint changes' {
+        New-Item -ItemType Directory -Path $script:CacheDir -Force | Out-Null
+        Mock Get-UninstallInventoryFingerprint { 'fp-after-install' }
+        ([ordered]@{ Fingerprint = 'fp-before-install'; Apps = @([pscustomobject]@{Name='Old cached app';Source='Registry'}) }) |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $script:AppCacheFile -Encoding UTF8
+        [IO.File]::SetLastWriteTime($script:AppCacheFile, (Get-Date).AddMinutes(-5))
+        $script:RegistryFixtures = @(
+            [PSCustomObject]@{ PSPath = "HKCU-test\WinMerge_is1"; PSChildName = "WinMerge_is1"; DisplayName = "WinMerge x64"; UninstallString = "C:\x\unins000.exe"; EstimatedSize = 1024 }
+        )
+        $apps = @(Get-InstalledApplications -Quiet)
+        $apps.Count | Should -Be 1
+        $apps[0].Name | Should -BeExactly 'WinMerge x64'
     }
 
     It 'Preserves distinct registered identities when <ProtectedCount> installs contain saves' -TestCases @(@{ProtectedCount=1},@{ProtectedCount=2}) {
@@ -1508,5 +1669,22 @@ Describe 'Charge limit uninstall notice' {
         Should -Invoke Write-Host -Times ($Expected * 2) -Exactly -ParameterFilter { "$Object" -like '*charge limit*' }
         Should -Invoke Invoke-MoleUninstallProcess -Times 0 -Exactly
         Should -Invoke Remove-AppxPackage -Times 0 -Exactly
+    }
+}
+
+Describe "Finding an app to uninstall" {
+    It "Lists no entry the publisher marked NoRemove" {
+        $entry = [pscustomobject]@{ DisplayName = "Vendor Runtime"; UninstallString = "C:\vendor\uninst.exe"; NoRemove = 1; PSChildName = "vendor"; PSPath = "HKLM-test\vendor" }
+        ConvertFrom-UninstallEntry $entry | Should -BeNullOrEmpty
+    }
+
+    It "Finds <Name> for '<Search>': <Expected>" -TestCases @(
+        @{ Name = "FanControl"; Search = "Fan Control"; Expected = $true }
+        @{ Name = "Fan Control"; Search = "control  FAN"; Expected = $true }
+        @{ Name = "FanControl"; Search = "Fan Speed"; Expected = $false }
+        @{ Name = "Tool [Beta]"; Search = "[Beta]"; Expected = $true }
+        @{ Name = "Toolbox"; Search = "T*x"; Expected = $false }
+    ) {
+        Test-AppNameMatchesSearch -Name $Name -Search $Search | Should -Be $Expected
     }
 }

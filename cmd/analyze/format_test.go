@@ -80,6 +80,12 @@ func TestHumanizeBytes(t *testing.T) {
 		{1 << 20, "1.0 MB"},
 		{1 << 30, "1.0 GB"},
 		{1 << 40, "1.0 TB"},
+		{1023, "1023 B"},
+		{1<<20 - 1024, "1023.0 KB"},
+		{1<<20 - 53, "1023.9 KB"},
+		{1<<20 - 1, "1.0 MB"},
+		{1<<30 - 1, "1.0 GB"},
+		{1<<40 - 1, "1.0 TB"},
 	}
 	for _, tt := range tests {
 		if got := humanizeBytes(tt.input); got != tt.want {
@@ -98,7 +104,9 @@ func TestFormatNumber(t *testing.T) {
 		{999, "999"},
 		{1000, "1.0k"},
 		{1500, "1.5k"},
-		{999999, "1000.0k"},
+		{999949, "999.9k"},
+		{999950, "1.0M"},
+		{999999, "1.0M"},
 		{1000000, "1.0M"},
 		{1500000, "1.5M"},
 	}
@@ -348,56 +356,6 @@ func TestPadName(t *testing.T) {
 	}
 }
 
-func TestTrimNameWithWidth(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		maxWidth int
-		check    func(t *testing.T, result string)
-	}{
-		{
-			name:     "Trim ASCII name",
-			input:    "verylongfilename.txt",
-			maxWidth: 10,
-			check: func(t *testing.T, result string) {
-				if displayWidth(result) > 10 {
-					t.Errorf("Width exceeds max: %d > 10", displayWidth(result))
-				}
-				if !strings.HasSuffix(result, "...") {
-					t.Errorf("Expected ellipsis, got %q", result)
-				}
-			},
-		},
-		{
-			name:     "Trim CJK name",
-			input:    "很长的文件名称.txt",
-			maxWidth: 12,
-			check: func(t *testing.T, result string) {
-				if displayWidth(result) > 12 {
-					t.Errorf("Width exceeds max: %d > 12", displayWidth(result))
-				}
-			},
-		},
-		{
-			name:     "No trimming needed",
-			input:    "short.txt",
-			maxWidth: 20,
-			check: func(t *testing.T, result string) {
-				if result != "short.txt" {
-					t.Errorf("Should not trim, got %q", result)
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := trimNameWithWidth(tt.input, tt.maxWidth)
-			tt.check(t, result)
-		})
-	}
-}
-
 func TestCalculateNameWidth(t *testing.T) {
 	tests := []struct {
 		termWidth int
@@ -442,6 +400,10 @@ func TestFormatUnusedTime(t *testing.T) {
 		{"3 years", 1095, ">3yr"},
 	}
 
+	tracked := lastAccessTracked
+	lastAccessTracked = func() bool { return true }
+	t.Cleanup(func() { lastAccessTracked = tracked })
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var lastAccess time.Time
@@ -459,6 +421,27 @@ func TestFormatUnusedTime(t *testing.T) {
 	}
 }
 
+func TestFormatUnusedTimeClaimsNothingWithoutAccessTimes(t *testing.T) {
+	tracked := lastAccessTracked
+	lastAccessTracked = func() bool { return false }
+	t.Cleanup(func() { lastAccessTracked = tracked })
+
+	if got := formatUnusedTime(time.Now().Add(-3 * 365 * 24 * time.Hour)); got != "" {
+		t.Errorf("formatUnusedTime without access times = %q, want empty", got)
+	}
+}
+
+func TestAccessTrackedFromReadsBitZero(t *testing.T) {
+	for value, want := range map[uint64]bool{
+		0: true, 0x80000000: true, 0x80000002: true,
+		1: false, 0x80000001: false, 0x80000003: false,
+	} {
+		if got := accessTrackedFrom(value); got != want {
+			t.Errorf("accessTrackedFrom(%#x) = %v, want %v", value, got, want)
+		}
+	}
+}
+
 func TestUnicodeColumnsPreserveGraphemes(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -473,10 +456,117 @@ func TestUnicodeColumnsPreserveGraphemes(t *testing.T) {
 			t.Errorf("%q padded width=%d", tt.name, got)
 		}
 	}
-	if got := trimNameWithWidth("Cafe\u0301 xyz", 4); got != "C..." {
-		t.Errorf("trim=%q", got)
-	}
 	if got := truncateMiddle("👨‍👩‍👧‍👦abc", 2); got != "👨‍👩‍👧‍👦" {
 		t.Errorf("split grapheme=%q", got)
 	}
+}
+
+func TestTruncateMiddleNeverExceedsTheColumnBudget(t *testing.T) {
+	// A wide grapheme at the tail cut used to leave the name one cell too wide,
+	// which pushed the size column on CJK and flag names.
+	names := []string{
+		"🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵",
+		"资料备份资料备份资料备份资料备份",
+		"abc资料备份def资料备份ghi资料",
+		"report-2023-final-version-archive.tar.gz",
+	}
+	for _, name := range names {
+		for budget := 1; budget <= 24; budget++ {
+			if got := truncateMiddle(name, budget); displayWidth(got) > budget {
+				t.Errorf("truncateMiddle(%q, %d) = %q is %d cells", name, budget, got, displayWidth(got))
+			}
+		}
+	}
+}
+
+func FuzzTruncateMiddle(f *testing.F) {
+	f.Add("hello-world-long-filename.tar.gz", 12)
+	f.Add("🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵🇯🇵", 11)
+	f.Add("资料备份资料备份资料备份", 10)
+	f.Add("Cafe\u0301👨‍👩‍👧‍👦abc", 5)
+	f.Add("\x1b[31mcolored\x1b[0m-name", 10)
+	f.Add("00\xe500\xe600000\xbb\xbd000000000", 14)
+	f.Add("", 0)
+	f.Add("x", -5)
+
+	f.Fuzz(func(t *testing.T, s string, maxWidth int) {
+		if maxWidth > 200 {
+			maxWidth = 200
+		}
+		if maxWidth < -10 {
+			maxWidth = -10
+		}
+		got := truncateMiddle(s, maxWidth)
+		wantMax := max(0, maxWidth)
+		if w := displayWidth(got); w > wantMax {
+			t.Errorf("truncateMiddle(%q, %d) = %q width %d > %d", s, maxWidth, got, w, wantMax)
+		}
+	})
+}
+
+func FuzzFormatNumber(f *testing.F) {
+	for _, seed := range []int64{math.MinInt64, -1, 0, 999, 1000, 999949, 999950, 1000000, math.MaxInt64} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, n int64) {
+		got := formatNumber(n)
+		if got == "" {
+			t.Fatalf("formatNumber(%d) returned empty string", n)
+		}
+		if got == "1000.0k" {
+			t.Fatalf("formatNumber(%d) = %q failed to step up to M", n, got)
+		}
+	})
+}
+
+func FuzzHumanizeBytes(f *testing.F) {
+	for _, seed := range []int64{
+		math.MinInt64, -1, 0, 1, 1023, 1024, (1 << 20) - 1, 1 << 20,
+		(1 << 30) - 1, 1 << 30, (1 << 40) - 1, math.MaxInt64,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, size int64) {
+		got := humanizeBytes(size)
+		if got == "" {
+			t.Fatalf("humanizeBytes(%d) returned empty string", size)
+		}
+		if size < 0 && got != "0 B" {
+			t.Fatalf("humanizeBytes(%d) = %q, want 0 B", size, got)
+		}
+		if strings.HasPrefix(got, "1024.0 ") {
+			t.Fatalf("humanizeBytes(%d) = %q failed to step up unit", size, got)
+		}
+	})
+}
+
+func FuzzColoredProgressBar(f *testing.F) {
+	f.Add(int64(0), int64(100), 0.0, 24)
+	f.Add(int64(1), int64(math.MaxInt64), 0.0001, 24)
+	f.Add(int64(math.MaxInt64), int64(math.MaxInt64), 100.0, 24)
+	f.Add(int64(math.MaxInt64), int64(1), 500.0, 24)
+	f.Add(int64(-10), int64(100), -5.0, 10)
+	f.Add(int64(50), int64(100), math.NaN(), 10)
+	f.Add(int64(50), int64(100), math.Inf(1), 10)
+	f.Add(int64(50), int64(100), 50.0, 0)
+	f.Add(int64(50), int64(100), 50.0, -5)
+
+	f.Fuzz(func(t *testing.T, value, maxValue int64, percent float64, width int) {
+		if width > 200 {
+			width = 200
+		}
+		if width < -10 {
+			width = -10
+		}
+		got := coloredProgressBar(value, maxValue, percent, width)
+		if width <= 0 {
+			if got != "" {
+				t.Fatalf("coloredProgressBar(..., width=%d) = %q, want empty", width, got)
+			}
+			return
+		}
+		if w := displayWidth(got); w != width {
+			t.Fatalf("coloredProgressBar(%d, %d, %v, %d) displayWidth=%d, want %d", value, maxValue, percent, width, w, width)
+		}
+	})
 }

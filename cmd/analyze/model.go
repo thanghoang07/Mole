@@ -59,12 +59,13 @@ func isTransientFailure(err error) bool {
 }
 
 type dirEntry struct {
-	State      scanState
-	Name       string
-	Path       string
-	Size       int64
-	IsDir      bool
-	LastAccess time.Time
+	State           scanState
+	Name            string
+	Path            string
+	Size            int64
+	DedupedHardlink bool
+	IsDir           bool
+	LastAccess      time.Time
 }
 
 type fileEntry struct {
@@ -79,6 +80,8 @@ type scanResult struct {
 	LargeFiles []fileEntry
 	TotalSize  int64
 	TotalFiles int64
+	// This flag keeps a zero-byte directory visible when its own subtree has duplicate links.
+	containsDedupedHardlink bool
 	// transientFailure is true when some coverage was lost to a failure that
 	// may not recur (see isPermissionFailure). Such a result is refreshed on
 	// the next visit instead of being reused.
@@ -284,6 +287,44 @@ func (m *model) getScanProgress() (files, dirs, bytes int64) {
 	return
 }
 
+func scrollMargin(viewport int) int {
+	return min(max(viewport, 0)/4, 4)
+}
+
+func adjustScrollOffset(offset, selected, count, viewport int) int {
+	if count <= 0 || viewport <= 0 {
+		return 0
+	}
+	maxOffset := max(count-viewport, 0)
+	offset = min(max(offset, 0), maxOffset)
+	margin := scrollMargin(viewport)
+	if top := selected - margin; offset > top {
+		offset = max(top, 0)
+	}
+	if bottom := selected - viewport + 1 + margin; offset < bottom {
+		offset = min(bottom, maxOffset)
+	}
+	return offset
+}
+
+func (m *model) moveEntrySelection(delta int) {
+	if len(m.entries) == 0 || (delta != -1 && delta != 1) {
+		return
+	}
+	next := m.selected + delta
+	for m.inOverviewMode() && next >= 0 && next < len(m.entries) && m.entries[next].Size == 0 && m.entries[next].State == scanComplete {
+		next += delta
+	}
+	if next < 0 || next >= len(m.entries) {
+		return
+	}
+	m.noteLiveCursorMove()
+	m.selected = next
+	if !m.inOverviewMode() {
+		m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), calculateViewport(m.height, false))
+	}
+}
+
 func (m *model) clampEntrySelection() {
 	if len(m.entries) == 0 {
 		m.selected = 0
@@ -296,17 +337,11 @@ func (m *model) clampEntrySelection() {
 	if m.selected < 0 {
 		m.selected = 0
 	}
-	viewport := calculateViewport(m.height, false)
-	maxOffset := max(len(m.entries)-viewport, 0)
-	if m.offset > maxOffset {
-		m.offset = maxOffset
+	if m.inOverviewMode() {
+		m.offset = 0
+		return
 	}
-	if m.selected < m.offset {
-		m.offset = m.selected
-	}
-	if m.selected >= m.offset+viewport {
-		m.offset = m.selected - viewport + 1
-	}
+	m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), calculateViewport(m.height, false))
 }
 
 func (m *model) clampLargeSelection() {
@@ -321,17 +356,7 @@ func (m *model) clampLargeSelection() {
 	if m.largeSelected < 0 {
 		m.largeSelected = 0
 	}
-	viewport := calculateViewport(m.height, true)
-	maxOffset := max(len(m.largeFiles)-viewport, 0)
-	if m.largeOffset > maxOffset {
-		m.largeOffset = maxOffset
-	}
-	if m.largeSelected < m.largeOffset {
-		m.largeOffset = m.largeSelected
-	}
-	if m.largeSelected >= m.largeOffset+viewport {
-		m.largeOffset = m.largeSelected - viewport + 1
-	}
+	m.largeOffset = adjustScrollOffset(m.largeOffset, m.largeSelected, len(m.largeFiles), calculateViewport(m.height, true))
 }
 
 func (m *model) removePathFromView(path string) {
@@ -487,7 +512,7 @@ func snapshotFromModel(m model) historyEntry {
 func filterNonEmptyEntries(entries []dirEntry) []dirEntry {
 	filtered := make([]dirEntry, 0, len(entries))
 	for _, entry := range entries {
-		if entry.Size > 0 || entry.State != scanComplete {
+		if entry.Size > 0 || entry.State != scanComplete || entry.DedupedHardlink {
 			filtered = append(filtered, entry)
 		}
 	}
@@ -520,7 +545,7 @@ func (m *model) invalidateCacheTree(path string) {
 		}
 	}
 	for cached := range m.overviewSizeCache {
-		if pathIsWithin(cached, path) {
+		if pathIsWithin(cached, path) || pathIsWithin(path, cached) {
 			delete(m.overviewSizeCache, cached)
 		}
 	}

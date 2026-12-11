@@ -43,6 +43,7 @@ function Clear-BrowserCaches {
         @{ Name = 'Vivaldi'; Root = 'Vivaldi\User Data'; Processes = @('vivaldi'); ProfileCaches = $chromium; RootCaches = @() }
         @{ Name = '360 Chrome'; Root = '360Chrome\Chrome\User Data'; Processes = @('360chrome'); ProfileCaches = $dawn; RootCaches = @('ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
         @{ Name = 'Quark'; Root = 'Quark\User Data'; Processes = @('quark'); ProfileCaches = $dawn; RootCaches = @('ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
+        @{ Name = 'BrowserOS'; Root = 'BrowserOS\User Data'; Processes = @('chrome'); ProfileCaches = $dawn; RootCaches = @('ShaderCache', 'GrShaderCache') }
     )
     foreach ($browser in $browsers) {
         $root = Join-Path $env:LOCALAPPDATA $browser.Root
@@ -84,6 +85,39 @@ function Clear-BrowserCaches {
 # ============================================================================
 # Application Caches
 # ============================================================================
+
+function Clear-FeishuProfileCaches {
+    <#
+    .SYNOPSIS
+        Clean cache leaves in Feishu and Lark per-user profiles
+    #>
+
+    $leaves = @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache')
+    $apps = @(
+        @{ Name = 'Feishu'; Root = "$env:APPDATA\LarkShell"; Processes = @('Feishu') }
+        @{ Name = 'Lark'; Root = "$env:APPDATA\LarkInternational"; Processes = @('Lark') }
+    )
+    foreach ($app in $apps) {
+        foreach ($container in @('aha', 'iron')) {
+            $usersRoot = Join-Path $app.Root "$container\users"
+            foreach ($user in @(Get-MoleCacheProfiles $usersRoot)) {
+                foreach ($profile in @(Get-MoleCacheProfiles $user.FullName | Where-Object { $_.Name -like 'profile_*' })) {
+                    foreach ($leaf in $leaves) {
+                        Clear-MoleAppCache -Path (Join-Path $profile.FullName $leaf) -Description "$($app.Name) cache" -Processes $app.Processes
+                    }
+                }
+                $partitionsRoot = Join-Path $user.FullName 'PartitionsV2'
+                if (Test-Path -LiteralPath $partitionsRoot -PathType Container) {
+                    foreach ($partition in @(Get-MoleCacheProfiles $partitionsRoot)) {
+                        foreach ($leaf in $leaves) {
+                            Clear-MoleAppCache -Path (Join-Path $partition.FullName $leaf) -Description "$($app.Name) cache" -Processes $app.Processes
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 function Clear-AppCaches {
     <#
@@ -151,23 +185,40 @@ function Clear-AppCaches {
 
     # Electron and CEF leaves read on Windows (2026-10-21 to 10-24) beside
     # storage, session and project folders that stay: each app's own image holds
-    # them. Feishu and Lark keep the signed-out profile under aha; a signed-in
-    # user's own profiles are not targets. Jianying and CapCut downloads in
-    # User Data\Cache are effects and models, not rebuildable cache.
+    # them. Feishu and Lark per-user and global profile leaves are cleaned by
+    # Clear-FeishuProfileCaches below; only the root shader caches stay here.
+    # Jianying and CapCut downloads in User Data\Cache are effects and models,
+    # not rebuildable cache.
     $electron = @(
         @{ Name = 'Qoder'; Root = "$env:APPDATA\Qoder"; Processes = @('Qoder', 'Qoder IDE'); Leaves = @('Cache', 'Code Cache', 'GPUCache', 'CachedData') }
         @{ Name = 'Trae'; Root = "$env:APPDATA\Trae"; Processes = @('Trae'); Leaves = @('Cache', 'Code Cache', 'GPUCache', 'CachedData', 'DawnGraphiteCache', 'DawnWebGPUCache') }
         @{ Name = 'Discord PTB'; Root = "$env:APPDATA\discordptb"; Processes = @('DiscordPTB'); Leaves = @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'GrShaderCache') }
         @{ Name = 'Discord Canary'; Root = "$env:APPDATA\discordcanary"; Processes = @('DiscordCanary'); Leaves = @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'GrShaderCache') }
+        @{ Name = 'T3 Code'; Root = "$env:APPDATA\t3code-v2"; Processes = @('T3 Code (Beta)'); Leaves = @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'ShaderCache', 'GrShaderCache') }
         @{ Name = 'QQ'; Root = "$env:APPDATA\QQ"; Processes = @('QQ'); Leaves = @('Cache', 'Code Cache') }
-        @{ Name = 'Feishu'; Root = "$env:APPDATA\LarkShell"; Processes = @('Feishu'); Leaves = @('aha\users\global\profile_global\Cache', 'aha\users\global\profile_global\Code Cache', 'aha\users\global\profile_global\GPUCache', 'aha\users\global\profile_global\DawnGraphiteCache', 'aha\users\global\profile_global\DawnWebGPUCache', 'ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
-        @{ Name = 'Lark'; Root = "$env:APPDATA\LarkInternational"; Processes = @('Lark'); Leaves = @('aha\users\global\profile_global\Cache', 'aha\users\global\profile_global\Code Cache', 'aha\users\global\profile_global\GPUCache', 'aha\users\global\profile_global\DawnGraphiteCache', 'aha\users\global\profile_global\DawnWebGPUCache', 'ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
+        @{ Name = 'Feishu'; Root = "$env:APPDATA\LarkShell"; Processes = @('Feishu'); Leaves = @('ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
+        @{ Name = 'Lark'; Root = "$env:APPDATA\LarkInternational"; Processes = @('Lark'); Leaves = @('ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
         @{ Name = 'Jianying Pro'; Root = "$env:LOCALAPPDATA\JianyingPro\User Data\CEF"; Processes = @('JianyingPro'); Leaves = @('Cache\Cache', 'Cache\Code Cache', 'Cache\GPUCache', 'Cache\DawnCache', 'ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
         @{ Name = 'CapCut'; Root = "$env:LOCALAPPDATA\CapCut\User Data\CEF"; Processes = @('CapCut'); Leaves = @('Cache\Cache', 'Cache\Code Cache', 'Cache\GPUCache', 'Cache\DawnCache', 'ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') }
     )
     foreach ($app in $electron) {
         foreach ($leaf in $app.Leaves) {
             Clear-MoleAppCache -Path (Join-Path $app.Root $leaf) -Description "$($app.Name) cache" -Processes $app.Processes
+        }
+    }
+
+    # Feishu and Lark keep one Chromium profile per signed-in user and document
+    # partition. Only the measured cache leaves go; Service Worker, IndexedDB
+    # and the storage folders beside them stay.
+    Clear-FeishuProfileCaches
+
+    # Each T3 Code preview window has its own partition; only its two cache leaves
+    # go, read on Windows 2026-11-07, and a linked partition is not followed.
+    $t3Partitions = @(Get-ChildItem -LiteralPath "$env:APPDATA\t3code-v2\Partitions" -Directory -Filter 't3code-preview-*' -ErrorAction SilentlyContinue |
+                      Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+    foreach ($partition in $t3Partitions) {
+        foreach ($leaf in @('Cache', 'Code Cache')) {
+            Clear-MoleAppCache -Path (Join-Path $partition.FullName $leaf) -Description 'T3 Code preview cache' -Processes @('T3 Code (Beta)')
         }
     }
 
@@ -195,18 +246,6 @@ function Clear-AppCaches {
         if (Test-Path $path) {
             Clear-MoleAppCache -Path $path -Description "VS Code cache" -Processes @('Code')
         }
-    }
-    
-    # Steam (download cache, not games)
-    $steamCachePath = "${env:ProgramFiles(x86)}\Steam\appcache"
-    if (Test-Path $steamCachePath) {
-        Clear-DirectoryContents -Path $steamCachePath -Description "Steam app cache"
-    }
-    
-    # Epic Games Launcher
-    $epicCachePath = "$env:LOCALAPPDATA\EpicGamesLauncher\Saved\webcache"
-    if (Test-Path $epicCachePath) {
-        Clear-DirectoryContents -Path $epicCachePath -Description "Epic Games cache"
     }
     
     Stop-Section

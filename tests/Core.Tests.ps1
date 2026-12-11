@@ -168,6 +168,28 @@ Describe "File Operations Module" {
         It "Should handle large numbers" {
             Format-ByteSize -Bytes 1099511627776 | Should -Be "1.00TB"
         }
+
+        It "Should keep the last value below a unit step in the lower unit" {
+            # Expected strings go through the same format so the digit grouping follows the culture
+            Format-ByteSize -Bytes 1023 | Should -Be "1023B"
+            Format-ByteSize -Bytes 1048063 | Should -Be ("{0:N0}KB" -f 1023)
+            Format-ByteSize -Bytes 1073689395 | Should -Be ("{0:N1}MB" -f 1023.9)
+            Format-ByteSize -Bytes 1099506259066 | Should -Be ("{0:N2}GB" -f 1023.99)
+        }
+
+        It "Should step up instead of printing 1024 in the lower unit" {
+            Format-ByteSize -Bytes 1048064 | Should -Be "1.0MB"
+            Format-ByteSize -Bytes 1073689396 | Should -Be "1.00GB"
+            Format-ByteSize -Bytes 1073741823 | Should -Be "1.00GB"
+            Format-ByteSize -Bytes 1099506259067 | Should -Be "1.00TB"
+            Format-ByteSize -Bytes 1099511627775 | Should -Be "1.00TB"
+        }
+
+        It "Should format an ordinary value in each unit" {
+            Format-ByteSize -Bytes 2048 | Should -Be "2KB"
+            Format-ByteSize -Bytes 5452595 | Should -Be "5.2MB"
+            Format-ByteSize -Bytes 5368709120 | Should -Be "5.00GB"
+        }
     }
 
     Context "Get-PathSize" {
@@ -274,6 +296,45 @@ Describe "File Operations Module" {
         It "Should not protect temp directories" {
             Test-ProtectedPath -Path $env:TEMP | Should -Be $false
         }
+
+        It "Should check a candidate against cached protected forms without rebuilding them" {
+            # A tree walk runs this once per entry; a function call per protected
+            # entry made the check several times slower than its comparisons.
+            $candidate = Join-Path $TestDrive "cached-forms\entry.txt"
+            Test-ProtectedPath -Path $candidate | Should -Be $false
+            Mock Get-MoleProtectedPathForms { @() }
+            Test-ProtectedPath -Path $candidate | Should -Be $false
+            Should -Invoke Get-MoleProtectedPathForms -Times 0 -Exactly
+        }
+
+        It "Should protect UWP package data under the current LOCALAPPDATA after it changes" {
+            $savedLocalAppData = $env:LOCALAPPDATA
+            $first = Join-Path $TestDrive ("local-a-" + [guid]::NewGuid().ToString("N"))
+            $second = Join-Path $TestDrive ("local-b-" + [guid]::NewGuid().ToString("N"))
+            try {
+                $env:LOCALAPPDATA = $first
+                Test-ProtectedPath -Path (Join-Path $first "Packages\App\LocalState") | Should -Be $true
+                $env:LOCALAPPDATA = $second
+                Test-ProtectedPath -Path (Join-Path $second "Packages\App\LocalState") | Should -Be $true
+                Test-ProtectedPath -Path (Join-Path $first "Packages\App\LocalState") | Should -Be $false
+            }
+            finally {
+                $env:LOCALAPPDATA = $savedLocalAppData
+            }
+        }
+
+        It "Should honor a protected entry added after earlier checks" {
+            $savedProtectedPaths = $script:ProtectedPaths
+            $target = Join-Path $TestDrive ("late-protected-" + [guid]::NewGuid().ToString("N"))
+            try {
+                Test-ProtectedPath -Path (Join-Path $target "child") | Should -Be $false
+                $script:ProtectedPaths = @($script:ProtectedPaths + $target)
+                Test-ProtectedPath -Path (Join-Path $target "child") | Should -Be $true
+            }
+            finally {
+                $script:ProtectedPaths = $savedProtectedPaths
+            }
+        }
     }
 
     Context "Test-SafePath" {
@@ -350,6 +411,44 @@ Describe "File Operations Module" {
             Get-Content -LiteralPath $script:MoleOperationsLogFile -Raw | Should -Match ("FAILED " + [regex]::Escape($script:OplogFile) + " \(access-denied-canary\)")
         }
 
+        It "Records a sharing violation as skipped in use by another process" {
+            $locked = Join-Path $script:TestDir ("locked-" + [guid]::NewGuid().ToString("N") + ".tmp")
+            Set-Content -LiteralPath $locked -Value "held"
+            $stream = [IO.File]::Open($locked, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+            try {
+                Remove-SafeItem -Path $locked | Should -Be $false
+                Remove-SafeItems -Paths @($locked) -Description "Locked item"
+            }
+            finally {
+                $stream.Dispose()
+                Remove-Item -LiteralPath $locked -Force -ErrorAction SilentlyContinue
+            }
+
+            $lines = @(Get-Content -LiteralPath $script:MoleOperationsLogFile | Where-Object { $_.Contains("SKIPPED $locked (in use by another process)") })
+            $lines.Count | Should -Be 2
+            Get-Content -LiteralPath $script:MoleOperationsLogFile -Raw | Should -Not -Match ("FAILED " + [regex]::Escape($locked))
+        }
+
+        It "Records a folder with an in-use entry as skipped when nothing was removed" {
+            $dir = Join-Path $script:TestDir ("locked-dir-" + [guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $locked = Join-Path $dir "held.tmp"
+            Set-Content -LiteralPath $locked -Value "held"
+            $stream = [IO.File]::Open($locked, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+            try {
+                Remove-SafeItem -Path $dir -Recurse | Should -Be $false
+                Remove-SafeItems -Paths @($dir) -Description "Locked folder"
+            }
+            finally {
+                $stream.Dispose()
+                Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            $lines = @(Get-Content -LiteralPath $script:MoleOperationsLogFile | Where-Object { $_.Contains("SKIPPED $dir (in use by another process)") })
+            $lines.Count | Should -Be 2
+            Get-Content -LiteralPath $script:MoleOperationsLogFile -Raw | Should -Not -Match ("FAILED " + [regex]::Escape($dir))
+        }
+
         It "Keeps one record per line whatever the name holds" {
             $name = "C:\dir\x" + [char]9 + "name" + [char]10 + "forged" + [char]27
             ConvertTo-MoleLogValue $name | Should -BeExactly 'C:\dir\x\tname\nforged\x1b'
@@ -414,6 +513,44 @@ Describe "File Operations Module" {
 
             Remove-TreeEntry -Path $dir
             Test-Path -LiteralPath $dir | Should -BeFalse
+        }
+
+        It "Removes read-only, hidden and system entries without a provider call each" {
+            $dir = Join-Path $script:TestDir ("entries-" + [guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            $entries = foreach ($flag in @("Normal", "ReadOnly", "Hidden", "System")) {
+                $file = Join-Path $dir "$flag.txt"
+                Set-Content -LiteralPath $file -Value "x"
+                [System.IO.File]::SetAttributes($file, [System.IO.FileAttributes]$flag)
+                $file
+                $folder = New-Item -ItemType Directory -Path (Join-Path $dir "$flag-folder")
+                if ($flag -ne "Normal") { $folder.Attributes = $folder.Attributes -bor [System.IO.FileAttributes]$flag }
+                $folder.FullName
+            }
+            Mock Get-Item { throw "provider-call-canary" }
+            Mock Remove-Item { throw "provider-call-canary" }
+
+            foreach ($entry in $entries) { Remove-TreeEntry -Path $entry }
+            foreach ($entry in $entries) { Test-Path -LiteralPath $entry | Should -BeFalse }
+            Should -Invoke Get-Item -Times 0 -Exactly
+            Should -Invoke Remove-Item -Times 0 -Exactly
+        }
+
+        It "Fails on an entry that is already gone" {
+            { Remove-TreeEntry -Path (Join-Path $script:TestDir ("gone-" + [guid]::NewGuid().ToString("N"))) } | Should -Throw
+        }
+
+        It "Keeps the read-only flag of a file it could not delete" {
+            $file = Join-Path $script:TestDir ("held-" + [guid]::NewGuid().ToString("N") + ".txt")
+            Set-Content -LiteralPath $file -Value "x"
+            [System.IO.File]::SetAttributes($file, [System.IO.FileAttributes]::ReadOnly)
+            $held = [System.IO.File]::Open($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+            try { { Remove-TreeEntry -Path $file } | Should -Throw }
+            finally { $held.Dispose() }
+
+            Test-Path -LiteralPath $file | Should -BeTrue
+            ([System.IO.File]::GetAttributes($file) -band [System.IO.FileAttributes]::ReadOnly) | Should -Be ([System.IO.FileAttributes]::ReadOnly)
+            [System.IO.File]::SetAttributes($file, [System.IO.FileAttributes]::Normal)
         }
 
         It "Records how far a partial folder removal got" {

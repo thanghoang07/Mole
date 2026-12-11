@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -39,23 +40,55 @@ func displayPath(path string) string {
 // truncateMiddle trims the middle, keeping head and tail.
 func truncateMiddle(s string, maxWidth int) string {
 	maxWidth = max(0, maxWidth)
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
 	width := displayWidth(s)
 	if width <= maxWidth {
 		return s
 	}
 	if maxWidth < 10 {
-		return ansi.Truncate(s, maxWidth, "")
+		out := ansi.Truncate(s, maxWidth, "")
+		if displayWidth(out) > maxWidth {
+			return ansi.Truncate(ansi.Strip(s), maxWidth, "")
+		}
+		return out
 	}
 	head := (maxWidth - 3) / 3
 	tail := maxWidth - 3 - head
-	return ansi.Truncate(s, head, "") + "..." + ansi.TruncateLeft(s, width-tail, "")
+	left := ansi.Truncate(s, head, "")
+	for head > 0 && displayWidth(left) > head {
+		head--
+		left = ansi.Truncate(s, head, "")
+	}
+	// TruncateLeft keeps a wide grapheme that straddles the cut, so an odd tail
+	// over CJK or flags would overshoot the budget by one cell; cut once more.
+	cut := width - tail
+	right := ansi.TruncateLeft(s, cut, "")
+	for displayWidth(right) > tail {
+		cut++
+		right = ansi.TruncateLeft(s, cut, "")
+	}
+	out := left + "..." + right
+	for displayWidth(out) > maxWidth && cut < width {
+		cut++
+		right = ansi.TruncateLeft(s, cut, "")
+		out = left + "..." + right
+	}
+	if displayWidth(out) > maxWidth {
+		return ansi.Truncate(ansi.Strip(out), maxWidth, "")
+	}
+	return out
 }
 
 func formatNumber(n int64) string {
 	if n < 1000 {
 		return fmt.Sprintf("%d", n)
 	}
-	if n < 1000000 {
+	// Compare against the threshold the label rounds to, not the raw count:
+	// 999,950 printed with one decimal in thousands is "1000.0k", which
+	// should read as the next unit, the same way units.BytesSI steps up.
+	if n < 999950 {
 		return fmt.Sprintf("%.1fk", float64(n)/1000)
 	}
 	return fmt.Sprintf("%.1fM", float64(n)/1000000)
@@ -76,7 +109,13 @@ func humanizeBytes(size int64) string {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %cB", float64(size)/float64(div), "KMGTPE"[exp])
+	value := float64(size) / float64(div)
+	// One decimal rounds 1023.95 up to 1024.0, which is the next unit's 1.0.
+	if value >= 1023.95 && exp < len("KMGTPE")-1 {
+		value /= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", value, "KMGTPE"[exp])
 }
 
 func formatPercent(percent float64, known bool) string {
@@ -161,15 +200,6 @@ func calculateNameWidth(termWidth int) int {
 	return min(60, max(1, termWidth-fixedWithoutBar-calculateBarWidth(termWidth)))
 }
 
-func trimNameWithWidth(name string, maxWidth int) string {
-	maxWidth = max(0, maxWidth)
-	tail := "..."
-	if maxWidth < len(tail) {
-		tail = ""
-	}
-	return ansi.Truncate(name, maxWidth, tail)
-}
-
 func padName(name string, targetWidth int) string {
 	currentWidth := displayWidth(name)
 	if currentWidth >= targetWidth {
@@ -178,9 +208,18 @@ func padName(name string, targetWidth int) string {
 	return name + strings.Repeat(" ", targetWidth-currentWidth)
 }
 
-// formatUnusedTime formats time since last access.
+// accessTrackedFrom reads the NtfsDisableLastAccessUpdate value: bit 0 set means
+// NTFS does not record openings (1, 0x80000001 user managed, 0x80000003 system
+// managed); 0, 0x80000000 and 0x80000002 mean it does.
+func accessTrackedFrom(value uint64) bool {
+	return value&1 == 0
+}
+
+// formatUnusedTime formats time since last access. Without NTFS recording
+// openings, which is the default on a system volume over 128 GB, an often-opened
+// file reads as a year old, so nothing is claimed.
 func formatUnusedTime(lastAccess time.Time) string {
-	if lastAccess.IsZero() {
+	if lastAccess.IsZero() || !lastAccessTracked() {
 		return ""
 	}
 
