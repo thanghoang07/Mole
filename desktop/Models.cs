@@ -1,0 +1,114 @@
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+
+namespace DonDia;
+
+public sealed record Tool(
+    string Title,
+    string Description,
+    string Hint,
+    string Action,
+    string Command,
+    string Icon,
+    string? Apply = null,
+    string? ExtraLabel = null,
+    string? ExtraCommand = null,
+    bool ApplyIsAccent = false);
+
+public sealed class AppItem
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string Publisher { get; init; }
+    public required string Version { get; init; }
+    public required string PublisherLine { get; init; }
+    public required bool IsStore { get; init; }
+    public required string SourceLabel { get; init; }
+    public required Brush BadgeBg { get; init; }
+    public required Brush BadgeFg { get; init; }
+    public required long SizeKb { get; init; }
+    public required string SizeText { get; init; }
+    public required double SizePercent { get; init; }
+    public required string Method { get; init; }
+}
+
+public sealed class ArtifactItem
+{
+    public required string FullPath { get; init; }
+    public required string RelativePath { get; init; }
+    public required long SizeKb { get; init; }
+    public required string SizeText { get; init; }
+}
+
+public sealed class ProjectItem
+{
+    public required string Path { get; init; }
+    public required string Name { get; init; }
+    public required string DisplayPath { get; init; }
+    public required long TotalSizeKb { get; init; }
+    public required string TotalSizeText { get; init; }
+    public required double SizePercent { get; init; }
+    public required int ArtifactCount { get; init; }
+    public required string CountBadge { get; init; }
+    public required List<ArtifactItem> Artifacts { get; init; }
+}
+
+public sealed class QuickTargetItem
+{
+    public required string Label { get; init; }
+    public required string TargetPath { get; init; }
+}
+
+public sealed class AnalyzeRow
+{
+    public required string TypeIcon { get; init; }
+    public required Brush IconBrush { get; init; }
+    public required Brush BarBrush { get; init; }
+    public required Visibility CleanableVisibility { get; init; }
+    public required string Name { get; init; }
+    public required string FullPath { get; init; }
+    public required bool IsDir { get; init; }
+    public required long Size { get; init; }
+    public required string SizeText { get; init; }
+    public required double Percent { get; init; }
+    public required string PercentText { get; init; }
+}
+
+public sealed class ProcessRow
+{
+    public required string Pid { get; init; }
+    public required string Name { get; init; }
+    public required double CpuClamped { get; init; }
+    public required string CpuText { get; init; }
+    public required string MemText { get; init; }
+}
+
+public sealed class DiskStatusItem
+{
+    public required string Mount { get; init; }
+    public required string FsType { get; init; }
+    public required Visibility ExternalVisibility { get; init; }
+    public required double UsedPercent { get; init; }
+    public required string PercentText { get; init; }
+    public required string UsageText { get; init; }
+    public required Brush BarBrush { get; init; }
+}
+
+public sealed class NetStatusItem
+{
+    public required string Name { get; init; }
+    public required string Ip { get; init; }
+    public required string RxText { get; init; }
+    public required string TxText { get; init; }
+}
+
+public sealed class OptimizeCardItem
+{
+    public required string Icon { get; init; }
+    public required string Title { get; init; }
+    public required string Details { get; init; }
+    public required string BadgeText { get; init; }
+    public required Brush BadgeBg { get; init; }
+    public required Brush BadgeFg { get; init; }
+}

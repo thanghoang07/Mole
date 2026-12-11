@@ -1,0 +1,304 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using Xunit;
+
+namespace DonDia.Tests;
+
+public class ToolCommandTests
+{
+    [Theory]
+    [InlineData(ToolCommand.Clean, ToolCommand.CleanApply)]
+    [InlineData(ToolCommand.Optimize, ToolCommand.OptimizeApply)]
+    [InlineData(ToolCommand.About, ToolCommand.Remove)]
+    public void ApplyForMapsStepTwo(string page, string expected) => Assert.Equal(expected, ToolCommand.ApplyFor(page));
+
+    [Fact]
+    public void DestructiveTasksAreNotCancellable()
+    {
+        foreach (var task in new[] { ToolCommand.CleanApply, ToolCommand.OptimizeApply, ToolCommand.UninstallApply, ToolCommand.PurgeApply, ToolCommand.Remove, ToolCommand.Update })
+            Assert.False(ToolCommand.IsCancellable(task), task);
+    }
+}
+
+public class CliOutcomeTests
+{
+    [Theory]
+    [InlineData("x\nDry run complete - no changes made\n", true)]
+    [InlineData("Dry run complete\nCleanup error: boom", false)]
+    [InlineData("dry run complete", false)] // the shared-log check is case-sensitive
+    [InlineData("", false)]
+    public void PreviewSucceeded(string log, bool expected) => Assert.Equal(expected, CliOutcome.PreviewSucceeded(log));
+
+    [Fact]
+    public void OptimizePreviewIgnoresCase() => Assert.True(CliOutcome.OptimizePreviewSucceeded("DRY RUN COMPLETE"));
+
+    [Fact]
+    public void CleanupSucceededNeedsCompletionWithoutErrors()
+    {
+        Assert.True(CliOutcome.CleanupSucceeded("Cleanup complete"));
+        Assert.False(CliOutcome.CleanupSucceeded("Cleanup complete\nCleanup error: locked"));
+    }
+
+    [Fact]
+    public void SummaryLineIsTheLastMatchingLine()
+    {
+        var log = "Total 1 GB\nsomething\n  Space freed: 2 GB  \nbye";
+        Assert.Equal("Space freed: 2 GB", CliOutcome.ExtractSummaryLine(log));
+        Assert.Equal("", CliOutcome.ExtractSummaryLine("nothing here"));
+    }
+}
+
+public class UninstallCatalogTests
+{
+    // ConvertTo-Json writes a one-item array as a bare object.
+    private const string SingleApp = """{"id":"reg:HKLM\\X","name":"Zip","publisher":"","version":"","source":"","size_kb":0,"size_text":"","method":""}""";
+
+    private const string ThreeApps = """
+        [
+          {"id":"pkg:Foo_1.0","name":"Foo","publisher":"Contoso","version":"1.0","source":"","size_kb":1000,"size_text":"1 MB","method":"Remove-AppxPackage"},
+          {"id":"reg:A","name":"alpha","publisher":"Beta Corp","version":"","source":"Registry","size_kb":10,"size_text":"10 KB","method":"msiexec"},
+          {"id":"","name":"No id","size_kb":5},
+          {"id":"reg:B","name":"Bravo","publisher":"Acme","version":"2","source":"Registry","size_kb":500,"size_text":"500 KB","method":"setup.exe"}
+        ]
+        """;
+
+    [Fact]
+    public void ParsesBareObjectWithDefaults()
+    {
+        var app = Assert.Single(UninstallCatalog.Parse(SingleApp));
+        Assert.Equal("Không rõ", app.Publisher);
+        Assert.Equal("—", app.Version);
+        Assert.Equal("Không rõ nhà phát hành", app.PublisherLine);
+        Assert.Equal("Trình gỡ mặc định", app.Method);
+        Assert.Equal(0, app.SizePercent);
+        Assert.False(app.IsStore);
+        Assert.Same(Palette.Gray100, app.BadgeBg);
+    }
+
+    [Fact]
+    public void SkipsRowsWithoutIdAndDetectsStoreApps()
+    {
+        var apps = UninstallCatalog.Parse(ThreeApps);
+        Assert.Equal(3, apps.Count);
+        var foo = apps.Single(a => a.Name == "Foo");
+        Assert.True(foo.IsStore);
+        Assert.Equal("Contoso  ·  v1.0", foo.PublisherLine);
+        Assert.Equal(100, foo.SizePercent);
+        Assert.Equal(3, apps.Single(a => a.Name == "alpha").SizePercent); // floor for tiny apps
+    }
+
+    [Fact]
+    public void FiltersBySourceQueryAndSorts()
+    {
+        var apps = UninstallCatalog.Parse(ThreeApps);
+        Assert.Equal(new[] { "Foo", "Bravo", "alpha" }, UninstallCatalog.Filter(apps, "", UninstallCatalog.SourceAll, UninstallCatalog.SortBySize).Select(a => a.Name));
+        Assert.Equal(new[] { "alpha", "Bravo" }, UninstallCatalog.Filter(apps, "", UninstallCatalog.SourceDesktop, UninstallCatalog.SortByName).Select(a => a.Name));
+        Assert.Equal(new[] { "Foo" }, UninstallCatalog.Filter(apps, " ", UninstallCatalog.SourceStore, UninstallCatalog.SortBySize).Select(a => a.Name));
+        Assert.Equal(new[] { "alpha" }, UninstallCatalog.Filter(apps, " MSIEXEC ", UninstallCatalog.SourceAll, UninstallCatalog.SortBySize).Select(a => a.Name));
+        Assert.Equal(new[] { "Bravo", "alpha", "Foo" }, UninstallCatalog.Filter(apps, "", UninstallCatalog.SourceAll, UninstallCatalog.SortByPublisher).Select(a => a.Name));
+    }
+}
+
+public class PurgeCatalogTests
+{
+    private const string Projects = """
+        [
+          {"path":"C:\\src\\web","display_path":"~\\src\\web","total_size_kb":2048,"total_size":"","artifact_count":2,
+           "artifacts":[{"path":"C:\\src\\web\\node_modules","size_kb":48,"size_text":"48 KB"},{"path":"C:\\src\\web\\dist","size_kb":2000,"size_text":"2 MB"}]},
+          {"path":"C:\\src\\api\\","display_path":"","total_size_kb":10,"total_size":"10 KB",
+           "artifacts":{"path":"D:\\elsewhere\\target","size_kb":10,"size_text":"10 KB"}}
+        ]
+        """;
+
+    [Fact]
+    public void ParsesProjectsAndArtifacts()
+    {
+        var projects = PurgeCatalog.Parse(Projects);
+        var web = projects[0];
+        Assert.Equal("web", web.Name);
+        Assert.Equal(new[] { "dist", "node_modules" }, web.Artifacts.Select(a => a.RelativePath)); // largest first
+        Assert.Equal(Format.Bytes(2048 * 1024L), web.TotalSizeText);
+        Assert.Equal("2 thư mục", web.CountBadge);
+
+        var api = projects[1];
+        Assert.Equal("api", api.Name);
+        Assert.Equal(api.Path, api.DisplayPath);
+        Assert.Equal(4, api.SizePercent); // floor
+        Assert.Equal("D:\\elsewhere\\target", Assert.Single(api.Artifacts).RelativePath); // outside the project: keep full path
+    }
+
+    [Fact]
+    public void FiltersByArtifactName()
+    {
+        var projects = PurgeCatalog.Parse(Projects);
+        Assert.Equal(new[] { "web" }, PurgeCatalog.Filter(projects, "NODE_", PurgeCatalog.SortBySize).Select(p => p.Name));
+        Assert.Equal(new[] { "api", "web" }, PurgeCatalog.Filter(projects, "", PurgeCatalog.SortByName).Select(p => p.Name));
+    }
+}
+
+public class AnalyzeReportTests
+{
+    private const string Report = """
+        {"path":"C:\\data","total_size":1000,"scan_status":"partial",
+         "entries":[{"name":"big","path":"C:\\data\\big","size":600,"is_dir":true,"cleanable":true},
+                    {"name":"mid.bin","path":"C:\\data\\mid.bin","size":300,"is_dir":false}],
+         "large_files":[{"path":"C:\\data\\big\\x.iso","size":100}]}
+        """;
+
+    [Fact]
+    public void ExtractsJsonFromEitherSource()
+    {
+        Assert.Equal("{}", AnalyzeReport.ExtractJson("  {}\r\n", fromNativeTool: true));
+        Assert.Equal("{\"b\":1}", AnalyzeReport.ExtractJson("noise\n===JSON==={\"a\":1}\n===JSON==={\"b\":1}\n", fromNativeTool: false));
+        Assert.Null(AnalyzeReport.ExtractJson("no marker", fromNativeTool: false));
+        Assert.False(AnalyzeReport.LooksLikeReport("[1]"));
+        Assert.False(AnalyzeReport.LooksLikeReport(null));
+    }
+
+    [Fact]
+    public void ParsesEntriesWithShareColours()
+    {
+        var r = AnalyzeReport.Parse(Report);
+        Assert.Equal("C:\\data", r.RootPath);
+        Assert.Equal("Quét một phần (một số mục bị hạn chế quyền)", r.StatusText);
+
+        var big = r.Entries[0];
+        Assert.True(big.IsDir);
+        Assert.Same(Palette.Red600, big.BarBrush);
+        Assert.Equal(Visibility.Visible, big.CleanableVisibility);
+        Assert.Same(Palette.Amber600, r.Entries[1].BarBrush);
+        Assert.Same(Palette.Teal700, r.LargeFiles[0].BarBrush);
+        Assert.Equal("C:\\data\\big\\x.iso", r.LargeFiles[0].Name);
+    }
+
+    [Fact]
+    public void FilterKeepsSameListWhenQueryEmpty()
+    {
+        var rows = AnalyzeReport.Parse(Report).Entries;
+        Assert.Same(rows, AnalyzeReport.Filter(rows, "  "));
+        Assert.Equal("mid.bin", Assert.Single(AnalyzeReport.Filter(rows, "MID")).Name);
+    }
+}
+
+public class OptimizeReportTests
+{
+    private const string Preview = """
+        ====================
+        ⚙ System: Windows 11 | RAM 16 GB
+        ➤ Disk Health
+          ✓ C: - Healthy
+        ➤ DNS Cache
+          ○ Would flush DNS cache
+        ➤ Disk Optimization
+          ⚠ Requires administrator privileges
+        ➤ Windows Update
+          Could not check Windows Update status
+        ➤ Startup Programs
+          12 startup programs
+        Would apply 1 optimization
+        Dry run complete - no changes made
+        """;
+
+    [Fact]
+    public void BuildsOneCardPerSection()
+    {
+        var r = OptimizeReport.Parse(Preview, isApplied: false);
+        Assert.Equal("System: Windows 11 | RAM 16 GB", r.SystemLine);
+        Assert.Equal("Would apply 1 optimization", r.ApplySummary);
+        Assert.Equal(1, r.ReadyCount);
+        Assert.Equal(1, r.AdminCount);
+        Assert.Equal(
+            new[] { "Ổn định", "Sẽ thực thi", "Cần quyền Admin", "Chưa kiểm tra được", "Thông tin" },
+            r.Cards.Select(c => c.BadgeText));
+        Assert.Equal("• Sẽ làm mới bộ nhớ đệm DNS (ipconfig /flushdns).", r.Cards[1].Details);
+        Assert.Equal("Phát hiện 12 ứng dụng khởi động cùng Windows.", r.Cards[4].Details);
+        Assert.Equal("✓ C: — Ổn định", r.Cards[0].Details);
+    }
+
+    [Fact]
+    public void AppliedRunMarksStepsDone()
+    {
+        var r = OptimizeReport.Parse("➤ DNS Cache\n  ✓ Flushed DNS cache\n", isApplied: true);
+        Assert.Equal("Đã hoàn tất", Assert.Single(r.Cards).BadgeText);
+        Assert.Equal(0, r.ReadyCount);
+    }
+}
+
+public class StatusSnapshotTests
+{
+    [Fact]
+    public void MissingSectionsStayNull()
+    {
+        var s = StatusSnapshot.Parse("""{"host":"pc","platform":"windows","health_score":65}""");
+        Assert.Equal("pc", s.HostText);
+        Assert.Equal("windows", s.HardwareText);
+        Assert.Null(s.CpuCoresText);
+        Assert.Null(s.Memory);
+        Assert.Null(s.DiskIoText);
+        Assert.Equal("Ổn định", s.HealthMessage);
+        Assert.Same(Palette.Amber600, s.HealthBrush);
+        Assert.Empty(s.Disks);
+    }
+
+    [Fact]
+    public void ParsesFullSample()
+    {
+        var json = """
+            {"host":"pc","uptime":"2h","procs":120,"hardware":{"model":"XPS","cpu_model":"i7","os_version":"11"},
+             "cpu":{"usage":12.34,"core_count":8,"logical_cpu":16},
+             "memory":{"used_percent":50,"used":1024,"total":2048,"available":1024,"cached":0},
+             "health_score":90,"health_score_msg":"Excellent",
+             "disk_io":{"read_rate":1.25,"write_rate":0},
+             "disks":[{"device":"","mount":"C:","fstype":"NTFS","used_percent":92,"used":9,"total":10,"external":true}],
+             "network":[{"name":"eth","ip":"","rx_rate_mbs":1,"tx_rate_mbs":2}],
+             "top_processes":[{"pid":4,"name":"System","cpu":150,"memory_bytes":0}]}
+            """;
+        var s = StatusSnapshot.Parse(json);
+        Assert.Equal("pc  ·  XPS", s.HostText);
+        Assert.Equal("i7  ·  11", s.HardwareText);
+        Assert.Equal("Hoạt động: 2h  ·  120 tiến trình", s.UptimeText);
+        Assert.Equal("8 nhân / 16 luồng", s.CpuCoresText);
+        Assert.Equal("Rất tốt", s.HealthMessage);
+        Assert.Same(Palette.Emerald600, s.HealthBrush);
+        var disk = Assert.Single(s.Disks);
+        Assert.Equal("C:", disk.Mount);
+        Assert.Same(Palette.Red600, disk.BarBrush);
+        Assert.Equal(Visibility.Visible, disk.ExternalVisibility);
+        Assert.Equal("Chưa có IP", Assert.Single(s.Network).Ip);
+        Assert.Equal(100, Assert.Single(s.TopProcesses).CpuClamped);
+    }
+}
+
+public class JsonTests
+{
+    [Fact]
+    public void LenientReadersDefault()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"s":1,"n":"x","t":true}""");
+        var el = doc.RootElement;
+        Assert.Equal("", el.Str("s"));
+        Assert.Equal(0, el.Long("n"));
+        Assert.Equal(0, el.Double("missing"));
+        Assert.True(el.IsTrue("t"));
+        Assert.Empty(el.ArrayOf("s"));
+        Assert.Single(el.AsList());
+    }
+
+    [Theory]
+    [InlineData(512, "512 B")]
+    [InlineData(1536, "2 KiB")]
+    [InlineData(1048576, "1.0 MiB")]
+    public void FormatsBytes(long bytes, string expected)
+    {
+        using var _ = new CultureScope("en-US");
+        Assert.Equal(expected, Format.Bytes(bytes));
+    }
+}
+
+internal sealed class CultureScope : System.IDisposable
+{
+    private readonly System.Globalization.CultureInfo previous = System.Globalization.CultureInfo.CurrentCulture;
+    public CultureScope(string name) => System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(name);
+    public void Dispose() => System.Globalization.CultureInfo.CurrentCulture = previous;
+}

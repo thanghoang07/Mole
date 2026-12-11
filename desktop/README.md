@@ -27,6 +27,27 @@ Sau lần build đầu tiên, bạn có thể mở trực tiếp `desktop/bin/Re
 
 Chọn **Quét xem trước** để chạy `clean --dry-run`. Xem nhật ký rồi chọn **Dọn dẹp…** nếu muốn thực hiện. Khi bạn xác nhận, CLI quét lại và dọn các mục đủ điều kiện khi đó. Ứng dụng dùng quyền của tài khoản đang chạy.
 
+## Cấu trúc mã
+
+| Thư mục / tệp | Vai trò |
+| --- | --- |
+| `MainWindow.xaml.cs` | Khung cửa sổ: điều hướng, thanh trạng thái, dung lượng ổ đĩa, đóng cửa sổ. |
+| `MainWindow.<Trang>.cs` | Mỗi trang một tệp partial: `Uninstall`, `Optimize`, `Purge`, `Analyze`, `Status`, và `Runner` cho các tác vụ dùng nhật ký chung. |
+| `Core/` | Logic không chạm vào control: khởi chạy tiến trình (`MoleProcess`, `ScanSlot`), tên tác vụ (`ToolCommand`), các bộ đọc JSON và nhật ký CLI. |
+| `Ui/Palette.cs` | Màu dùng khi chạy, dạng brush đã Freeze. |
+| `tools.ps1` | Cầu nối PowerShell giữa ứng dụng và Mole CLI. |
+| `tests/` | Test xUnit cho `Core/` và cho hợp đồng với `tools.ps1` và `bin/*.ps1`. |
+
+Thêm tác vụ mới cho cầu nối: khai báo trong `ValidateSet` và `switch` của `tools.ps1`, rồi thêm hằng vào `Core/ToolCommand.cs`. Test hợp đồng sẽ báo nếu thiếu một bên.
+
+## Chạy test
+
+```powershell
+dotnet test desktop/tests/DonDia.Tests.csproj
+```
+
+Chạy lại sau mỗi lần merge từ `upstream/windows`: `ContractTests` kiểm tra rằng CLI vẫn in các câu mà ứng dụng dựa vào để mở khóa bước 2.
+
 ## Lấy cập nhật từ dự án gốc
 
 Trên một bản clone mới của fork, thêm remote một lần bằng `git remote add upstream https://github.com/tw93/Mole.git`. Sau khi commit các thay đổi đang làm, chạy:
@@ -36,6 +57,7 @@ git switch my-gui
 git fetch upstream windows
 git merge upstream/windows
 dotnet build desktop/DonDia.csproj -c Release
+dotnet test desktop/tests/DonDia.Tests.csproj
 ```
 
 Nếu Git báo xung đột, giải quyết các tệp được liệt kê trước khi build. Mở ứng dụng, thử **Quét xem trước**, rồi chạy `git push origin my-gui` để cập nhật fork.

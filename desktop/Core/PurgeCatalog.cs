@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace DonDia;
+
+/// <summary>Turns the bridge's purge-list JSON into project rows, and filters/sorts them.</summary>
+internal static class PurgeCatalog
+{
+    public const int SortBySize = 0, SortByName = 1, SortByCount = 2;
+
+    public static List<ProjectItem> Parse(string json)
+    {
+        var raw = new List<(string path, string displayPath, long sizeKb, string sizeText, List<ArtifactItem> artifacts)>();
+        using var doc = JsonDocument.Parse(json);
+        long maxSizeKb = 1;
+
+        foreach (var el in doc.RootElement.AsList())
+        {
+            if (el.ValueKind != JsonValueKind.Object) continue;
+            var path = el.Str("path");
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            var displayPath = el.Str("display_path");
+            long sizeKb = el.Long("total_size_kb");
+            if (sizeKb > maxSizeKb) maxSizeKb = sizeKb;
+
+            var arts = new List<ArtifactItem>();
+            if (el.TryGetProperty("artifacts", out var artsEl))
+            {
+                foreach (var a in artsEl.AsList())
+                {
+                    if (a.ValueKind != JsonValueKind.Object) continue;
+                    var aPath = a.Str("path");
+                    string rel = aPath.StartsWith(path, StringComparison.OrdinalIgnoreCase)
+                        ? aPath.Substring(path.Length).TrimStart('\\', '/')
+                        : aPath;
+                    if (string.IsNullOrWhiteSpace(rel)) rel = Path.GetFileName(aPath);
+                    arts.Add(new ArtifactItem
+                    {
+                        FullPath = aPath,
+                        RelativePath = rel,
+                        SizeKb = a.Long("size_kb"),
+                        SizeText = a.Str("size_text")
+                    });
+                }
+            }
+            raw.Add((path, string.IsNullOrWhiteSpace(displayPath) ? path : displayPath, sizeKb, el.Str("total_size"), arts));
+        }
+
+        return raw.Select(r => new ProjectItem
+        {
+            Path = r.path,
+            Name = Path.GetFileName(r.path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : r.path,
+            DisplayPath = r.displayPath,
+            TotalSizeKb = r.sizeKb,
+            TotalSizeText = string.IsNullOrWhiteSpace(r.sizeText) ? Format.Bytes(r.sizeKb * 1024L) : r.sizeText,
+            SizePercent = r.sizeKb > 0 ? Math.Max(4, Math.Min(100, 100d * r.sizeKb / maxSizeKb)) : 0,
+            ArtifactCount = r.artifacts.Count,
+            CountBadge = $"{r.artifacts.Count} thư mục",
+            Artifacts = r.artifacts.OrderByDescending(a => a.SizeKb).ToList()
+        }).ToList();
+    }
+
+    public static List<ProjectItem> Filter(IEnumerable<ProjectItem> projects, string query, int sort)
+    {
+        var q = query.Trim();
+        IEnumerable<ProjectItem> filtered = projects;
+        if (!string.IsNullOrEmpty(q))
+        {
+            filtered = filtered.Where(p =>
+                p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                p.DisplayPath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                p.Artifacts.Any(a => a.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return (sort switch
+        {
+            SortByName => filtered.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase),
+            SortByCount => filtered.OrderByDescending(p => p.ArtifactCount).ThenByDescending(p => p.TotalSizeKb),
+            _ => filtered.OrderByDescending(p => p.TotalSizeKb).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+        }).ToList();
+    }
+}

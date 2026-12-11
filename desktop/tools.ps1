@@ -4,8 +4,8 @@
         'clean','clean-apply','protect',
         'optimize','optimize-apply',
         'analyze','status','history','about',
-        'uninstall','uninstall-list','uninstall-preview','uninstall-apply',
-        'purge','purge-list','purge-preview','purge-apply',
+        'uninstall-list','uninstall-preview','uninstall-apply',
+        'purge-list','purge-preview','purge-apply',
         'paths','update','remove'
     )]
     [string]$Task,
