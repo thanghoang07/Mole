@@ -1,4 +1,16 @@
-﻿param([Parameter(Mandatory)][ValidateSet('clean','clean-apply','protect','optimize','optimize-apply','analyze','status','history','about','uninstall','purge','paths','update','remove')][string]$Task, [string]$Folder)
+﻿param(
+    [Parameter(Mandatory)]
+    [ValidateSet(
+        'clean','clean-apply','protect',
+        'optimize','optimize-apply',
+        'analyze','status','history','about',
+        'uninstall','uninstall-list','uninstall-preview','uninstall-apply',
+        'purge','purge-list','purge-preview','purge-apply',
+        'paths','update','remove'
+    )]
+    [string]$Task,
+    [string]$Target
+)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -9,119 +21,150 @@ function Show-Decision([string]$Message, [string]$Title) {
     [Windows.Forms.MessageBox]::Show($Message, $Title, 'YesNo', 'Question', 'Button2') -eq 'Yes'
 }
 
-function Select-Record($Rows, [string]$Title) {
-    $form = [Windows.Forms.Form]::new()
-    try {
-        $form.Text = $Title
-        $form.StartPosition = 'CenterScreen'
-        $form.Width = 760
-        $form.Height = 440
-        $list = [Windows.Forms.ListBox]::new()
-        $list.Dock = 'Fill'
-        $list.HorizontalScrollbar = $true
-        foreach ($row in $Rows) { [void]$list.Items.Add($row.Label) }
-        $choose = [Windows.Forms.Button]::new()
-        $choose.Text = 'Xem trước mục đã chọn'
-        $choose.Height = 40
-        $choose.Dock = 'Bottom'
-        $choose.Enabled = $false
-        $choose.DialogResult = 'OK'
-        $list.Add_SelectedIndexChanged({ $choose.Enabled = $list.SelectedIndex -ge 0 })
-        $form.Controls.Add($list)
-        $form.Controls.Add($choose)
-        $list.SelectedIndex = -1
-        if ($form.ShowDialog() -eq 'OK' -and $list.SelectedIndex -ge 0) { return $Rows[$list.SelectedIndex].Record }
-    } finally { $form.Dispose() }
+function Get-AppSelectionId($App) {
+    $pkg = [string](Get-MoleProperty $App 'PackageFullName')
+    if (![string]::IsNullOrWhiteSpace($pkg)) { return "pkg:$pkg" }
+    $reg = [string](Get-MoleProperty $App 'RegistryKey')
+    if (![string]::IsNullOrWhiteSpace($reg)) { return "reg:$reg" }
+    return ""
 }
 
-function Invoke-Selection {
-    $appMode = $Task -eq 'uninstall'
-    if ($appMode) {
-        . .\bin\uninstall.ps1
-        $rows = @(foreach ($app in (Get-InstalledApplications -ForceRescan -Quiet)) {
-            [pscustomobject]@{Label = "$($app.Name)  ·  $(Get-AppDisplaySize $app)  ·  $(Get-MoleProperty $app 'Publisher')"; Record = $app}
-        })
-        $title = 'Chọn ứng dụng để gỡ'
-    } else {
-        . .\bin\purge.ps1
-        $pathsToScan = @(Get-SearchPaths)
-        $rows = @(if ($pathsToScan.Count) {
-            foreach ($project in (Find-Projects -SearchPaths $pathsToScan)) {
-                [pscustomobject]@{Label = "$($project.Path)  ·  $($project.TotalSizeHuman)"; Record = $project}
-            }
-        })
-        $title = 'Chọn dự án để dọn'
+function Find-AppBySelectionId([string]$Id) {
+    . .\bin\uninstall.ps1
+    $apps = @(Get-InstalledApplications -ForceRescan -Quiet)
+    foreach ($app in $apps) {
+        if ((Get-AppSelectionId $app) -eq $Id) { return $app }
     }
-    try {
-        if (!$rows.Count) { 'Không tìm thấy mục phù hợp.'; return }
-        $record = Select-Record $rows $title
-        if (!$record) { 'Đã hủy lựa chọn.'; return }
-        Set-DryRunMode -Enabled $true
-        if ($appMode) {
-            Uninstall-SelectedApps -Apps @($record)
-            $description = "$($record.Name) — $(Get-UninstallMethodDescription -App $record)"
-            $question = 'Gỡ ứng dụng đã chọn và xử lý thư mục còn sót?'
-        } else {
-            Remove-ProjectArtifacts -Projects @($record)
-            Show-PurgeSummary
-            $description = ($record.Artifacts | ForEach-Object { "$($_.Path) ($($_.SizeHuman))" }) -join [Environment]::NewLine
-            $question = 'Xóa vĩnh viễn các mục đã liệt kê?'
-        }
-        if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
-        if (!(Show-Decision ($description + [Environment]::NewLine + [Environment]::NewLine + $question) $title)) { 'Đã hủy.'; return }
-        Set-DryRunMode -Enabled $false
-        Reset-CleanupStats
-        if ($appMode) {
-            Uninstall-SelectedApps -Apps @($record)
-            if ($script:MoleUninstallIncomplete) { throw 'Ứng dụng chưa được gỡ hoàn tất.' }
-        } else {
-            $script:ItemsCleaned = 0
-            Remove-ProjectArtifacts -Projects @($record)
-            Show-PurgeSummary
-        }
-    } finally { Stop-Spinner }
+    return $null
 }
 
-function Format-Size([long]$Bytes) {
-    if ($Bytes -ge 1GB) { return '{0:N2} GiB' -f ($Bytes / 1GB) }
-    if ($Bytes -ge 1MB) { return '{0:N1} MiB' -f ($Bytes / 1MB) }
-    return '{0:N0} KiB' -f ($Bytes / 1KB)
-}
-
-function Show-Snapshot($Data) {
-    '===SNAPSHOT==='
-    "$($Data.host)  ·  $($Data.platform)  ·  $((Get-Date).ToLongTimeString())"
-    ''
-    'CPU  {0:N1}%     RAM  {1:N1}%     Điểm sức khỏe  {2}/100' -f $Data.cpu.usage, $Data.memory.used_percent, $Data.health_score
-    "Bộ nhớ đang dùng  $(Format-Size $Data.memory.used) / $(Format-Size $Data.memory.total)"
-    foreach ($disk in $Data.disks) { 'Ổ {0}   {1:N1}% đã dùng' -f $disk.mount, $disk.used_percent }
-    ''
-    foreach ($net in $Data.network) { '{0}   Nhận {1:N2} MB/s   Gửi {2:N2} MB/s' -f $net.name, $net.rx_rate_mbs, $net.tx_rate_mbs }
-    ''
-    'Tiến trình                    CPU          Bộ nhớ'
-    foreach ($proc in ($Data.top_processes | Select-Object -First 8)) { '{0,-25} {1,6:N1}%    {2,12}' -f $proc.name, $proc.cpu, (Format-Size $proc.memory_bytes) }
+function Find-ProjectByPath([string]$ProjectPath) {
+    . .\bin\purge.ps1
+    $pathsToScan = @(Get-SearchPaths)
+    if (!$pathsToScan.Count) { return $null }
+    foreach ($project in (Find-Projects -SearchPaths $pathsToScan)) {
+        if ($project.Path -eq $ProjectPath) { return $project }
+    }
+    return $null
 }
 
 switch ($Task) {
-    'uninstall' { Invoke-Selection; return }
-    'purge' { Invoke-Selection; return }
+    'uninstall-list' {
+        . .\bin\uninstall.ps1
+        try {
+            $items = @(foreach ($app in (Get-InstalledApplications -ForceRescan -Quiet)) {
+                $id = Get-AppSelectionId $app
+                if ([string]::IsNullOrWhiteSpace($id)) { continue }
+                [pscustomobject]@{
+                    id        = $id
+                    name      = [string]$app.Name
+                    publisher = [string](Get-MoleProperty $app 'Publisher')
+                    version   = [string](Get-MoleProperty $app 'Version')
+                    source    = [string](Get-MoleProperty $app 'Source')
+                    size_kb   = [long](Get-MoleProperty $app 'SizeKB')
+                    size_text = [string](Get-AppDisplaySize $app)
+                    method    = [string](Get-UninstallMethodDescription -App $app)
+                }
+            })
+            '===JSON===' + (ConvertTo-Json -InputObject $items -Depth 4 -Compress)
+        } finally { Stop-Spinner }
+        return
+    }
+    'uninstall-preview' {
+        if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn ứng dụng.' }
+        $record = Find-AppBySelectionId $Target
+        try {
+            if (!$record) { throw 'Không tìm thấy ứng dụng đã chọn (có thể đã thay đổi).' }
+            Set-DryRunMode -Enabled $true
+            Uninstall-SelectedApps -Apps @($record)
+        } finally { Stop-Spinner }
+        return
+    }
+    'uninstall-apply' {
+        if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn ứng dụng.' }
+        if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
+        $record = Find-AppBySelectionId $Target
+        try {
+            if (!$record) { throw 'Không tìm thấy ứng dụng đã chọn (có thể đã thay đổi).' }
+            Set-DryRunMode -Enabled $false
+            Reset-CleanupStats
+            Uninstall-SelectedApps -Apps @($record)
+            if ($script:MoleUninstallIncomplete) { throw 'Ứng dụng chưa được gỡ hoàn tất.' }
+        } finally { Stop-Spinner }
+        return
+    }
+    'purge-list' {
+        . .\bin\purge.ps1
+        try {
+            $pathsToScan = @(Get-SearchPaths)
+            $items = @(if ($pathsToScan.Count) {
+                foreach ($project in (Find-Projects -SearchPaths $pathsToScan)) {
+                    $sizeKb = 0L
+                    $arts = @(foreach ($a in $project.Artifacts) {
+                        $sizeKb += [long]($a.SizeKB)
+                        [pscustomobject]@{
+                            path      = [string]$a.Path
+                            size_kb   = [long]$a.SizeKB
+                            size_text = [string]$a.SizeHuman
+                        }
+                    })
+                    [pscustomobject]@{
+                        path           = [string]$project.Path
+                        display_path   = [string]$project.DisplayPath
+                        total_size_kb  = $sizeKb
+                        total_size     = [string]$project.TotalSizeHuman
+                        artifact_count = $arts.Count
+                        artifacts      = $arts
+                    }
+                }
+            })
+            '===JSON===' + (ConvertTo-Json -InputObject $items -Depth 5 -Compress)
+        } finally { Stop-Spinner }
+        return
+    }
+    'purge-preview' {
+        if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn dự án.' }
+        $record = Find-ProjectByPath $Target
+        try {
+            if (!$record) { throw 'Không tìm thấy dự án đã chọn.' }
+            Set-DryRunMode -Enabled $true
+            Remove-ProjectArtifacts -Projects @($record)
+            Show-PurgeSummary
+        } finally { Stop-Spinner }
+        return
+    }
+    'purge-apply' {
+        if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn dự án.' }
+        if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
+        $record = Find-ProjectByPath $Target
+        try {
+            if (!$record) { throw 'Không tìm thấy dự án đã chọn.' }
+            Set-DryRunMode -Enabled $false
+            Reset-CleanupStats
+            $script:ItemsCleaned = 0
+            Remove-ProjectArtifacts -Projects @($record)
+            Show-PurgeSummary
+        } finally { Stop-Spinner }
+        return
+    }
     'analyze' {
-        if (!(Test-Path -LiteralPath $Folder -PathType Container)) { throw 'Thư mục không còn tồn tại.' }
-        $json = & .\bin\analyze.ps1 -Path $Folder -Json
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $report = $json | Out-String | ConvertFrom-Json
-        "$($report.path)  ·  $(Format-Size $report.total_size)  ·  $($report.scan_status)"
-        ''
-        foreach ($entry in $report.entries) { '{0,12}    {1}' -f (Format-Size $entry.size), $entry.name }
-        if ($report.large_files) {
-            ''
-            'Tệp lớn'
-            foreach ($entry in $report.large_files) { '{0,12}    {1}' -f (Format-Size $entry.size), $entry.path }
+        if ([string]::IsNullOrWhiteSpace($Target) -or !(Test-Path -LiteralPath $Target -PathType Container)) {
+            throw 'Thư mục không còn tồn tại.'
         }
+        $json = & .\bin\analyze.ps1 -Path $Target -Json
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $raw = ($json | Out-String).Trim()
+        # Compact to single line so C# can parse cleanly on ===JSON=== prefix
+        $parsed = $raw | ConvertFrom-Json
+        '===JSON===' + (ConvertTo-Json -InputObject $parsed -Depth 6 -Compress)
         return
     }
     'status' {
-        & .\bin\status.ps1 -Watch -Interval '2s' | ForEach-Object { Show-Snapshot ($_ | ConvertFrom-Json) }
+        & .\bin\status.ps1 -Watch -Interval '2s' | ForEach-Object {
+            if (![string]::IsNullOrWhiteSpace($_)) {
+                '===STATUS===' + $_.Trim()
+            }
+        }
         exit $LASTEXITCODE
     }
     'clean' { & .\mole.ps1 clean --dry-run }
