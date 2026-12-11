@@ -27,7 +27,7 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Command="{Binding RelaunchCommand}" Visibility="{Binding CanRelaunch, Converter={StaticResource BoolToVis}}" Content="Mở lại bằng quyền Admin" Style="{StaticResource SmallBtn}"/>
-                    <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Kiểm tra lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                    <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Kiểm tra lại" AutomationProperties.Name="Kiểm tra lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
                 </StackPanel>
             </Grid>
         </Border>

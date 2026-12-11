@@ -85,6 +85,8 @@ public sealed class UninstallViewModel : PageViewModel
         {
             SummaryCount = "Đang quét danh sách ứng dụng Windows…";
             SummarySize = "";
+            _ = ShowElapsedAsync(() => loading && scan.IsCurrent(loadId),
+                elapsed => SummaryCount = $"Đang quét danh sách ứng dụng Windows… {elapsed}");
         }
         ReportIfActive("Đang quét danh sách ứng dụng… (có thể chuyển tab tự do)", StatusKind.Busy);
 
@@ -103,6 +105,7 @@ public sealed class UninstallViewModel : PageViewModel
 
             if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(json))
             {
+                IsLoading = false; // the filter waits for the finished list
                 LoadJson(json);
                 loaded = true;
                 ReportIfActive($"Đã tải {all.Count} ứng dụng.", StatusKind.Ready);
@@ -142,6 +145,8 @@ public sealed class UninstallViewModel : PageViewModel
 
     private void ApplyFilter()
     {
+        // While scanning, keep the scan message; LoadJson applies the typed filter to the finished list.
+        if (loading) return;
         var list = UninstallCatalog.Filter(all, searchText, sourceIndex, sortIndex);
         Apps = list;
         long totalBytes = list.Sum(a => a.SizeKb) * 1024L;

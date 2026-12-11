@@ -58,11 +58,12 @@ public sealed class OverviewViewModel : PageViewModel
     }
 
     /// <summary>null: not previewed yet; true/false: the last preview's outcome.</summary>
-    public void SetPreviewResult(bool? ok)
+    public void SetPreviewResult(bool? ok, string? totals = null)
     {
         previewReady = ok == true;
         StepHint = ok switch
         {
+            true when totals != null => $"Có thể giải phóng {totals}. Nhấn 'Bước 2 · Dọn dẹp…' để thực thi.",
             true => "Đã xem trước xong. Nhấn 'Bước 2 · Dọn dẹp…' để thực thi.",
             false => "Chưa đủ điều kiện mở khóa bước 2. Xem nhật ký chi tiết.",
             null => DefaultHint

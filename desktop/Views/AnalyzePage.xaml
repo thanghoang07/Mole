@@ -32,7 +32,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <Button Grid.Column="2" Command="{Binding BrowseCommand}"
-                        Content="&#xE8B7;  Chọn thư mục khác…" FontFamily="Segoe Fluent Icons, Segoe UI"
+                        Content="&#xE8B7;  Chọn thư mục khác…" AutomationProperties.Name="Chọn thư mục khác" FontFamily="Segoe Fluent Icons, Segoe UI"
                         Style="{StaticResource PrimaryBtn}" Height="30" Padding="12,0" FontSize="12" Margin="6,0,0,0"/>
             </Grid>
         </Border>
@@ -54,10 +54,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                        <Button Command="{Binding BackCommand}" Content="&#xE72B;"
+                        <Button Command="{Binding BackCommand}" Content="&#xE72B;" AutomationProperties.Name="Quay lại thư mục trước"
                                 FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Quay lại thư mục trước"
                                 Style="{StaticResource SmallBtn}" Width="30" Padding="0" Margin="0,0,4,0"/>
-                        <Button Command="{Binding UpCommand}" Content="&#xE74A;"
+                        <Button Command="{Binding UpCommand}" Content="&#xE74A;" AutomationProperties.Name="Lên thư mục cha"
                                 FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Lên thư mục cha"
                                 Style="{StaticResource SmallBtn}" Width="30" Padding="0" Margin="0"/>
                     </StackPanel>

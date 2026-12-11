@@ -31,7 +31,7 @@
                                 Style="{StaticResource DangerBtn}" Height="42" Padding="20,0" FontSize="13.5"/>
                         <Button Command="{Binding ProtectCommand}" Content="Đường dẫn bảo vệ"
                                 Style="{StaticResource SecondaryBtn}" Height="42" Padding="18,0"/>
-                        <Button Command="{Binding RefreshDiskCommand}" Content="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                        <Button Command="{Binding RefreshDiskCommand}" Content="&#xE72C;" AutomationProperties.Name="Làm mới dung lượng ổ đĩa" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                 ToolTip="Làm mới dung lượng ổ đĩa" Style="{StaticResource SecondaryBtn}" Height="42" Width="42" Padding="0" Margin="0"/>
                     </WrapPanel>
                     <TextBlock Text="{Binding StepHint}"

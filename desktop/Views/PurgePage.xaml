@@ -23,8 +23,8 @@
                         <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="#059669" FontWeight="Medium" Margin="10,0,0,0"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
-                        <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Quét lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                        <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                        <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Quét lại" AutomationProperties.Name="Quét lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
                     </StackPanel>
                 </Grid>
 

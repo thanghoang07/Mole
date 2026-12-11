@@ -261,9 +261,10 @@ public partial class MainWindow : Window, IAppHost
             {
                 ok &= CliOutcome.PreviewSucceeded(Log.Text);
                 Clean.IsEnabled = ok;
+                var totals = CliOutcome.ExtractCleanTotals(Log.Text);
                 if (command == ToolCommand.Clean)
                 {
-                    overview.SetPreviewResult(ok);
+                    overview.SetPreviewResult(ok, totals);
                     ActionBarGrid.Visibility = Visibility.Visible;
                     Scan.Visibility = Visibility.Visible;
                     Clean.Visibility = Visibility.Visible;
@@ -273,7 +274,7 @@ public partial class MainWindow : Window, IAppHost
                     ? "Đã xem trước xong. Bạn có thể nhấn bước 2 để thực thi."
                     : "Chưa đủ điều kiện mở khóa bước 2. Xem nhật ký chi tiết.";
 
-                var summaryLine = CliOutcome.ExtractSummaryLine(Log.Text);
+                var summaryLine = totals != null ? $"Có thể giải phóng {totals}." : CliOutcome.ExtractSummaryLine(Log.Text);
                 ShowSummary(
                     ok ? "Quét xem trước hoàn tất (chưa thay đổi hệ thống)" : "Quét xem trước chưa hoàn tất",
                     ok ? (string.IsNullOrWhiteSpace(summaryLine) ? "Kiểm tra nhật ký chi tiết ở dưới rồi nhấn Bước 2 nếu muốn thực thi." : summaryLine)
@@ -284,9 +285,10 @@ public partial class MainWindow : Window, IAppHost
             {
                 ok &= CliOutcome.CleanupSucceeded(Log.Text);
                 overview.RefreshDisk();
+                var removed = CliOutcome.ExtractCleanTotals(Log.Text);
                 ShowSummary(
                     ok ? "Dọn dẹp hoàn tất" : "Dọn dẹp chưa hoàn tất",
-                    ok ? "Dung lượng ổ đĩa đã được làm mới. Xem chi tiết các mục đã xử lý trong nhật ký." : "Một số mục gặp lỗi. Xem chi tiết bên dưới.",
+                    ok ? (removed != null ? $"Đã giải phóng {removed}. " : "") + "Dung lượng ổ đĩa đã được làm mới. Xem chi tiết các mục đã xử lý trong nhật ký." : "Một số mục gặp lỗi. Xem chi tiết bên dưới.",
                     isError: !ok);
             }
 

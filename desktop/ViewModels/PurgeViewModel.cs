@@ -92,6 +92,8 @@ public sealed class PurgeViewModel : PageViewModel
         {
             SummaryCount = "Đang quét thư mục build trong các dự án…";
             SummarySize = "";
+            _ = ShowElapsedAsync(() => loading && scan.IsCurrent(scanId),
+                elapsed => SummaryCount = $"Đang quét thư mục build trong các dự án… {elapsed}");
         }
         ReportIfActive("Đang quét thư mục build trong các dự án… (có thể chuyển tab tự do)", StatusKind.Busy);
 
@@ -151,9 +153,11 @@ public sealed class PurgeViewModel : PageViewModel
 
     private void ApplyFilter()
     {
+        // While scanning, keep the scan message; LoadJson applies the typed filter to the finished list.
+        if (loading) return;
         var list = PurgeCatalog.Filter(all, searchText, sortIndex);
         Projects = list;
-        ShowEmptyState = list.Count == 0 && !loading;
+        ShowEmptyState = list.Count == 0;
         long totalBytes = list.Sum(p => p.TotalSizeKb) * 1024L;
         SummaryCount = list.Count == all.Count
             ? $"{list.Count} dự án có thể dọn"

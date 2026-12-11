@@ -72,6 +72,23 @@ public class UninstallViewModelTests
     }
 
     [Fact]
+    public void TypingDuringAScanKeepsTheScanMessageAndFiltersTheResult()
+    {
+        var vm = new UninstallViewModel(new FakeHost());
+        var isLoading = typeof(UninstallViewModel).GetProperty(nameof(UninstallViewModel.IsLoading))!;
+        isLoading.SetValue(vm, true);
+        var scanning = vm.SummaryCount;
+
+        vm.SearchText = "alp";
+        Assert.Equal(scanning, vm.SummaryCount);
+        Assert.Empty(vm.Apps);
+
+        isLoading.SetValue(vm, false);
+        vm.LoadJson(Apps);
+        Assert.Equal("Hiển thị 1 / 2 ứng dụng", vm.SummaryCount);
+    }
+
+    [Fact]
     public void ApplyStaysLockedUntilTheSelectedAppIsPreviewed()
     {
         var host = new FakeHost();

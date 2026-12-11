@@ -23,7 +23,7 @@
                         <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="#6B7280" Margin="10,0,0,0"/>
                     </StackPanel>
                     <Button Command="{Binding RefreshCommand}" HorizontalAlignment="Right"
-                            Content="&#xE72C;  Làm mới" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                            Content="&#xE72C;  Làm mới" AutomationProperties.Name="Làm mới" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
                 </Grid>
 
                 <!-- Search + Source Filter + Sort -->

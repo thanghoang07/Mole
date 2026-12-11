@@ -64,6 +64,18 @@ public abstract class PageViewModel : ObservableObject
         if (IsActive) Host.Report(message, kind);
     }
 
+    /// <summary>Passes a background scan's running time ("0:42") to show once a second, until running() is false.</summary>
+    protected static async Task ShowElapsedAsync(System.Func<bool> running, System.Action<string> show)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            await Task.Delay(1000);
+            if (!running()) return;
+            show(watch.Elapsed.ToString(@"m\:ss"));
+        }
+    }
+
     protected RelayCommand Command(System.Action execute, System.Func<bool>? canExecute = null) =>
         Track(new RelayCommand(execute, canExecute));
 

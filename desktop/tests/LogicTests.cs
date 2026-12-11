@@ -47,6 +47,12 @@ public class CliOutcomeTests
         Assert.Equal("Space freed: 2 GB", CliOutcome.ExtractSummaryLine(log));
         Assert.Equal("", CliOutcome.ExtractSummaryLine("nothing here"));
     }
+
+    [Theory]
+    [InlineData("Dry run complete - no changes made\nPotential space: 1.87GB | Items: 133\nFree space: 223GB", "1.87GB · 133 mục")]
+    [InlineData("Cleanup complete\n  Removed: 512MB | Items: 7", "512MB · 7 mục")]
+    [InlineData("Dry run complete - no changes made\nNo significant reclaimable space detected.", null)]
+    public void CleanTotals(string log, string? expected) => Assert.Equal(expected, CliOutcome.ExtractCleanTotals(log));
 }
 
 public class UninstallCatalogTests

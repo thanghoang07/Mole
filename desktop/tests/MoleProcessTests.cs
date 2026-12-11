@@ -18,6 +18,11 @@ public class MoleProcessTests
     [Fact]
     public void StripsAnsiEscapes() => Assert.Equal("green", MoleProcess.StripAnsi("\x1b[32mgreen\x1b[0m"));
 
+    [Fact] // a real `mo clean --dry-run` line: nothing but the text is left
+    public void StripsCleanDryRunColours() => Assert.Equal(
+        "  ○ T3 Code cache (5 items, 544KB dry)",
+        MoleProcess.StripAnsi("  \x1b[0;33m○ \x1b[0mT3 Code cache \x1b[0;33m(5 items, 544KB dry)\x1b[0m"));
+
     [Fact]
     public async Task PumpReadsStdoutAndReturnsStderr()
     {

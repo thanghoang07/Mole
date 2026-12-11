@@ -171,6 +171,8 @@ public sealed class AnalyzeViewModel : PageViewModel
         ShowEmptyState = false;
         PathText = folder;
         MetaText = "Đang quét dung lượng thư mục… (có thể chuyển tab tự do)";
+        _ = ShowElapsedAsync(() => loading && scan.IsCurrent(scanId),
+            elapsed => MetaText = $"Đang quét dung lượng thư mục… {elapsed} (có thể chuyển tab tự do)");
         SetNavigation(history.Count > 0, Directory.GetParent(folder.TrimEnd('\\', '/')) != null, Directory.Exists(folder));
         ReportIfActive($"Đang phân tích {folder}… (có thể chuyển tab tự do)", StatusKind.Busy);
 

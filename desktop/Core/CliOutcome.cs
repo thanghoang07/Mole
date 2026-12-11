@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace DonDia;
 
@@ -13,6 +14,11 @@ internal static class CliOutcome
     public const string DryRunComplete = "Dry run complete";
     public const string CleanupComplete = "Cleanup complete";
     public const string CleanupError = "Cleanup error:";
+    public const string PotentialSpace = "Potential space:";
+    public const string Removed = "Removed:";
+
+    private static readonly Regex Totals = new(
+        @"(?:Potential space|Removed):\s*(?<size>\S+)\s*\|\s*Items:\s*(?<items>\d+)", RegexOptions.Compiled);
 
     /// <summary>clean / optimize preview run through the shared log (case-sensitive, as before).</summary>
     public static bool PreviewSucceeded(string log) =>
@@ -24,6 +30,13 @@ internal static class CliOutcome
     /// <summary>The Optimize page's own background preview.</summary>
     public static bool OptimizePreviewSucceeded(string log) =>
         log.Contains(DryRunComplete, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"1.87GB · 133 mục" from clean's summary block, or null when it printed no totals.</summary>
+    public static string? ExtractCleanTotals(string log)
+    {
+        var match = Totals.Matches(log).LastOrDefault();
+        return match == null ? null : $"{match.Groups["size"].Value} · {match.Groups["items"].Value} mục";
+    }
 
     /// <summary>The last line that reads like a size or completion summary, for the result banner.</summary>
     public static string ExtractSummaryLine(string logText)
