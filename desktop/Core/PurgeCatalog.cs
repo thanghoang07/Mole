@@ -11,6 +11,30 @@ internal static class PurgeCatalog
 {
     public const int SortBySize = 0, SortByName = 1, SortByCount = 2;
 
+    /// <summary>
+    /// A warning when the purge paths file (the bridge's ===PATHS=== report) leaves the CLI
+    /// scanning its default folders or skipping a folder; null when every entry is used.
+    /// </summary>
+    public static string? PathsWarning(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        List<string> Strings(string prop) => root.TryGetProperty(prop, out var v)
+            ? v.AsList().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+            : new List<string>();
+
+        var entries = Strings("entries");
+        var missing = Strings("missing");
+        if (entries.Count == 0)
+            return "Tệp đường dẫn quét chưa có đường dẫn nào (dòng bắt đầu bằng # bị bỏ qua), nên đang quét các thư mục mặc định.";
+        if (missing.Count == entries.Count)
+            return $"Không tìm thấy đường dẫn nào trong tệp đường dẫn quét ({string.Join(", ", missing)}), nên đang quét các thư mục mặc định.";
+        if (missing.Count > 0)
+            return $"Bỏ qua đường dẫn không tồn tại: {string.Join(", ", missing)}.";
+        return null;
+    }
+
     public static List<ProjectItem> Parse(string json)
     {
         var raw = new List<(string path, string displayPath, long sizeKb, string sizeText, List<ArtifactItem> artifacts)>();

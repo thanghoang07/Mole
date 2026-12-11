@@ -37,6 +37,21 @@ function Find-AppBySelectionId([string]$Id) {
     return $null
 }
 
+# What the purge paths file holds, read with Get-SearchPaths' own rules, so the GUI can
+# warn when it falls back to the default folders. Nothing when the file does not exist.
+function Get-PurgePathsReport {
+    if (-not (Test-Path -LiteralPath $script:ConfigFile)) { return $null }
+    $entries = @(Get-Content -LiteralPath $script:ConfigFile |
+                 Where-Object { $_ -and -not $_.StartsWith('#') } |
+                 ForEach-Object { $_.Trim() } |
+                 Where-Object { $_ })
+    [pscustomobject]@{
+        config  = [string]$script:ConfigFile
+        entries = $entries
+        missing = @($entries | Where-Object { -not (Test-Path $_) })
+    }
+}
+
 function Find-ProjectByPath([string]$ProjectPath) {
     $pathsToScan = @(Get-SearchPaths)
     if (!$pathsToScan.Count) { return $null }
@@ -96,6 +111,8 @@ switch ($Task) {
     'purge-list' {
         . .\bin\purge.ps1
         try {
+            $report = Get-PurgePathsReport
+            if ($report) { '===PATHS===' + (ConvertTo-Json -InputObject $report -Depth 3 -Compress) }
             $pathsToScan = @(Get-SearchPaths)
             $items = @(if ($pathsToScan.Count) {
                 foreach ($project in (Find-Projects -SearchPaths $pathsToScan)) {

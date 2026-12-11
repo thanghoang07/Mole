@@ -122,6 +122,18 @@ public class PurgeViewModelTests
     }
 
     [Fact]
+    public void PathsReportSetsOrClearsTheWarning()
+    {
+        var vm = new PurgeViewModel(new FakeHost());
+        vm.ApplyPathsReport("""{"config":"c","entries":[],"missing":[]}""");
+        Assert.True(vm.HasPathsWarning);
+        vm.ApplyPathsReport("""{"config":"c","entries":["D:\\a"],"missing":[]}""");
+        Assert.False(vm.HasPathsWarning);
+        vm.ApplyPathsReport("not json");
+        Assert.Null(vm.PathsWarning);
+    }
+
+    [Fact]
     public void PathsGoThroughTheSharedLog()
     {
         var host = new FakeHost();

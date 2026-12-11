@@ -51,5 +51,6 @@ public class ContractTests
         var script = RepoFiles.Read("desktop", "tools.ps1");
         Assert.Contains($"'{MoleProcess.JsonMarker}'", script);
         Assert.Contains($"'{MoleProcess.StatusMarker}'", script);
+        Assert.Contains($"'{MoleProcess.PathsMarker}'", script);
     }
 }

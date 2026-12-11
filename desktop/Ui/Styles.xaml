@@ -27,8 +27,11 @@
     <SolidColorBrush x:Key="Emerald700" Color="#047857"/>
     <SolidColorBrush x:Key="Emerald800" Color="#065F46"/>
     <SolidColorBrush x:Key="Teal700" Color="#0F766E"/>
+    <SolidColorBrush x:Key="Amber50" Color="#FFFBEB"/>
     <SolidColorBrush x:Key="Amber100" Color="#FEF3C7"/>
+    <SolidColorBrush x:Key="Amber200" Color="#FDE68A"/>
     <SolidColorBrush x:Key="Amber700" Color="#B45309"/>
+    <SolidColorBrush x:Key="Amber800" Color="#92400E"/>
     <SolidColorBrush x:Key="Red600" Color="#DC2626"/>
     <SolidColorBrush x:Key="Red700" Color="#B91C1C"/>
     <SolidColorBrush x:Key="Red800" Color="#991B1B"/>

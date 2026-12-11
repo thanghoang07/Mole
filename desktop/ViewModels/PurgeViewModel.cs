@@ -21,6 +21,7 @@ public sealed class PurgeViewModel : PageViewModel
     private int sortIndex = PurgeCatalog.SortBySize;
     private string summaryCount = "Đang tìm thư mục build trong các dự án…";
     private string summarySize = "";
+    private string? pathsWarning;
     private string previewLog = "Chọn dự án rồi nhấn 'Bước 1 · Xem trước' để kiểm tra chi tiết trước khi xóa.";
 
     public PurgeViewModel(IAppHost host) : base(host)
@@ -48,6 +49,9 @@ public sealed class PurgeViewModel : PageViewModel
     public string SummaryCount { get => summaryCount; private set => Set(ref summaryCount, value); }
     public string SummarySize { get => summarySize; private set => Set(ref summarySize, value); }
     public string PreviewLog { get => previewLog; private set => Set(ref previewLog, value); }
+    /// <summary>Why the scan used the default folders or skipped one; null when the paths file is fine.</summary>
+    public string? PathsWarning { get => pathsWarning; private set { if (Set(ref pathsWarning, value)) Raise(nameof(HasPathsWarning)); } }
+    public bool HasPathsWarning => pathsWarning != null;
 
     public string SearchText { get => searchText; set { if (Set(ref searchText, value ?? "")) ApplyFilter(); } }
     public int SortIndex { get => sortIndex; set { if (Set(ref sortIndex, value)) ApplyFilter(); } }
@@ -89,6 +93,7 @@ public sealed class PurgeViewModel : PageViewModel
         int scanId = scan.Begin();
         IsLoading = true;
         ShowEmptyState = false;
+        PathsWarning = null;
         if (forceRefresh || !loaded)
         {
             SummaryCount = "Đang quét thư mục build trong các dự án…";
@@ -108,6 +113,8 @@ public sealed class PurgeViewModel : PageViewModel
             {
                 if (line.StartsWith(MoleProcess.JsonMarker, StringComparison.Ordinal))
                     json = line.Substring(MoleProcess.JsonMarker.Length);
+                else if (line.StartsWith(MoleProcess.PathsMarker, StringComparison.Ordinal))
+                    ApplyPathsReport(line.Substring(MoleProcess.PathsMarker.Length));
             }, () => scan.IsCurrent(scanId));
             if (!scan.IsCurrent(scanId)) return;
 
@@ -143,6 +150,12 @@ public sealed class PurgeViewModel : PageViewModel
                 IsLoading = false;
             }
         }
+    }
+
+    internal void ApplyPathsReport(string json)
+    {
+        try { PathsWarning = PurgeCatalog.PathsWarning(json); }
+        catch (System.Text.Json.JsonException) { PathsWarning = null; }
     }
 
     internal void LoadJson(string json)

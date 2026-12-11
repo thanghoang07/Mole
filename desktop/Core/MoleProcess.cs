@@ -16,6 +16,7 @@ internal static partial class MoleProcess
 {
     public const string JsonMarker = "===JSON===";
     public const string StatusMarker = "===STATUS===";
+    public const string PathsMarker = "===PATHS===";
 
     private static string? cachedRoot;
 

@@ -5,6 +5,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -53,7 +54,24 @@
                      Foreground="{StaticResource Teal700}" Background="{StaticResource Gray200}" BorderThickness="0" Margin="0,0,0,8"/>
 
         <!-- Master-Detail Body -->
-        <Grid Grid.Row="2">
+        <!-- Paths file warning: the scan fell back to the default folders or skipped one -->
+        <Border Grid.Row="2" Background="{StaticResource Amber50}" BorderBrush="{StaticResource Amber200}" BorderThickness="1" CornerRadius="8"
+                Padding="12,8" Margin="0,0,0,8" Visibility="{Binding HasPathsWarning, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Amber700}"
+                           VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding PathsWarning}" FontSize="12.5" Foreground="{StaticResource Amber800}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <Button Grid.Column="2" Command="{Binding PathsCommand}" Content="&#xE8B7;  Sửa thư mục quét" AutomationProperties.Name="Sửa thư mục quét"
+                        FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}" Margin="10,0,0,0"/>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.25*"/>
                 <ColumnDefinition Width="1*"/>

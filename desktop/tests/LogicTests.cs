@@ -108,6 +108,17 @@ public class UninstallCatalogTests
 
 public class PurgeCatalogTests
 {
+    [Theory]
+    [InlineData("""{"config":"c","entries":[],"missing":[]}""", "chưa có đường dẫn nào")]
+    [InlineData("""{"config":"c","entries":"D:\\x","missing":"D:\\x"}""", "Không tìm thấy đường dẫn nào trong tệp đường dẫn quét (D:\\x)")]
+    [InlineData("""{"config":"c","entries":["D:\\a","D:\\b"],"missing":["D:\\b"]}""", "Bỏ qua đường dẫn không tồn tại: D:\\b.")]
+    public void PathsWarningExplainsAFallbackOrASkip(string json, string expected) =>
+        Assert.Contains(expected, PurgeCatalog.PathsWarning(json));
+
+    [Fact]
+    public void PathsWarningIsNullWhenEveryEntryIsUsed() =>
+        Assert.Null(PurgeCatalog.PathsWarning("""{"config":"c","entries":["D:\\a"],"missing":[]}"""));
+
     private const string Projects = """
         [
           {"path":"C:\\src\\web","display_path":"~\\src\\web","total_size_kb":2048,"total_size":"","artifact_count":2,
