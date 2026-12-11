@@ -429,122 +429,690 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- VIEW 2: Interactive Picker (Uninstall Apps & Purge Projects) -->
-                <Grid Name="PickerView" Visibility="Collapsed">
+                <!-- VIEW 2A: Dedicated Master-Detail Uninstall Apps View -->
+                <Grid Name="UninstallView" Visibility="Collapsed">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Stats + Filter Toolbar -->
+                    <Border Grid.Row="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Summary Strip -->
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Name="UninstallSummaryCount" Text="Đang tải danh sách ứng dụng…" FontSize="13" FontWeight="SemiBold" Foreground="#111827"/>
+                                    <TextBlock Name="UninstallSummarySize" Text="" FontSize="12.5" Foreground="#6B7280" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <Button Name="UninstallRefreshBtn" Click="UninstallRefresh_Click" HorizontalAlignment="Right"
+                                        Content="&#xE72C;  Làm mới" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                            </Grid>
+
+                            <!-- Search + Source Filter + Sort -->
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Background="#F9FAFB" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="8,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                                   Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Grid.Column="1" Name="UninstallSearch" BorderThickness="0" Background="Transparent"
+                                                 Height="30" VerticalContentAlignment="Center" FontSize="13"
+                                                 TextChanged="UninstallFilterChanged" AutomationProperties.Name="Tìm ứng dụng"/>
+                                    </Grid>
+                                </Border>
+
+                                <ComboBox Grid.Column="1" Name="UninstallSourceFilter" Width="140" Height="32" Margin="8,0,0,0"
+                                          VerticalContentAlignment="Center" SelectionChanged="UninstallFilterChanged">
+                                    <ComboBoxItem Content="Tất cả nguồn" IsSelected="True"/>
+                                    <ComboBoxItem Content="Desktop (Win32)"/>
+                                    <ComboBoxItem Content="Microsoft Store"/>
+                                </ComboBox>
+
+                                <ComboBox Grid.Column="2" Name="UninstallSort" Width="168" Height="32" Margin="8,0,0,0"
+                                          VerticalContentAlignment="Center" SelectionChanged="UninstallFilterChanged">
+                                    <ComboBoxItem Content="Dung lượng giảm dần" IsSelected="True"/>
+                                    <ComboBoxItem Content="Tên A → Z"/>
+                                    <ComboBoxItem Content="Nhà phát hành"/>
+                                </ComboBox>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Non-blocking Load Bar -->
+                    <ProgressBar Grid.Row="1" Name="UninstallLoadingBar" Height="3" IsIndeterminate="True"
+                                 Foreground="#0F766E" Background="#E5E7EB" BorderThickness="0" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                    <!-- Master-Detail Body -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.35*"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Installed Apps List -->
+                        <Border Grid.Column="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Margin="0,0,8,0" ClipToBounds="True">
+                            <ListBox Name="UninstallList" BorderThickness="0" Background="Transparent"
+                                     HorizontalContentAlignment="Stretch" SelectionChanged="UninstallSelectionChanged"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     AutomationProperties.Name="Danh sách ứng dụng đã cài">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="12,9"/>
+                                        <Setter Property="BorderBrush" Value="#F3F4F6"/>
+                                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                        <Setter Property="Background" Value="White"/>
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                            Padding="{TemplateBinding Padding}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="bd" Property="Background" Value="#F9FAFB"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="bd" Property="Background" Value="#ECFDF5"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,12,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                                                    <Border Background="{Binding BadgeBg}" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SourceLabel}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding BadgeFg}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding PublisherLine}" FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Width="92">
+                                                <TextBlock Text="{Binding SizeText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#1F2937" TextAlignment="Right"/>
+                                                <ProgressBar Value="{Binding SizePercent}" Maximum="100" Height="4" Margin="0,4,0,0"
+                                                             Style="{StaticResource FlatProgressBar}" Foreground="#0F766E"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+
+                        <!-- Right: App Details & Inline Preview Card -->
+                        <Border Grid.Column="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Selected App Header -->
+                                <StackPanel Grid.Row="0">
+                                    <TextBlock Name="AppDetailName" Text="Chọn một ứng dụng" FontSize="16" FontWeight="Bold" Foreground="#111827" TextWrapping="Wrap"/>
+                                    <TextBlock Name="AppDetailPub" Text="Nhấp vào ứng dụng bên trái để xem chi tiết và xem trước quá trình gỡ." FontSize="12" Foreground="#6B7280" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+
+                                <!-- Metadata Badges Grid -->
+                                <Border Grid.Row="1" Background="#F9FAFB" BorderBrush="#F3F4F6" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,12,0,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6">
+                                            <TextBlock Text="Dung lượng" FontSize="11" Foreground="#6B7280"/>
+                                            <TextBlock Name="AppDetailSize" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#111827"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6">
+                                            <TextBlock Text="Nguồn cài đặt" FontSize="11" Foreground="#6B7280"/>
+                                            <TextBlock Name="AppDetailSource" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#111827"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                                            <TextBlock Text="Phương thức gỡ" FontSize="11" Foreground="#6B7280"/>
+                                            <TextBlock Name="AppDetailMethod" Text="—" FontSize="12" Foreground="#374151" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Inline Preview Label -->
+                                <TextBlock Grid.Row="2" Text="Kết quả xem trước &amp; nhật ký gỡ" FontSize="12" FontWeight="SemiBold" Foreground="#4B5563" Margin="0,0,0,6"/>
+
+                                <!-- Inline Preview Output -->
+                                <Border Grid.Row="3" Background="#FAFAFA" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
+                                    <TextBox Name="UninstallPreviewLog" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                             Padding="10" Background="Transparent" BorderThickness="0"
+                                             FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5" Foreground="#1F2937"
+                                             Text="Chọn ứng dụng rồi nhấn 'Bước 1 · Xem trước' để kiểm tra lệnh gỡ và các thư mục còn sót."/>
+                                </Border>
+
+                                <!-- 2-Step Action Buttons right inside Detail Card -->
+                                <Grid Grid.Row="4" Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Name="UninstallPreviewBtn" Click="UninstallPreview_Click"
+                                            Content="Bước 1 · Xem trước" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0" IsEnabled="False"/>
+                                    <Button Grid.Column="1" Name="UninstallApplyBtn" Click="UninstallApply_Click"
+                                            Content="Bước 2 · Gỡ ứng dụng…" Style="{StaticResource DangerBtn}" Margin="6,0,0,0" IsEnabled="False"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- VIEW 2B: Dedicated Master-Detail Purge Projects View -->
+                <Grid Name="PurgeView" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Stats + Search & Sort Toolbar -->
+                    <Border Grid.Row="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Summary Strip -->
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Name="PurgeSummaryCount" Text="Đang tìm thư mục build trong các dự án…" FontSize="13" FontWeight="SemiBold" Foreground="#111827"/>
+                                    <TextBlock Name="PurgeSummarySize" Text="" FontSize="12.5" Foreground="#059669" FontWeight="Medium" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Name="PurgePathsBtn" Click="PurgePaths_Click" Content="&#xE8B7;  Thư mục quét" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                                    <Button Name="PurgeRefreshBtn" Click="PurgeRefresh_Click" Content="&#xE72C;  Quét lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Search + Sort -->
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Background="#F9FAFB" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="8,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                                   Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Grid.Column="1" Name="PurgeSearch" BorderThickness="0" Background="Transparent"
+                                                 Height="30" VerticalContentAlignment="Center" FontSize="13"
+                                                 TextChanged="PurgeFilterChanged" AutomationProperties.Name="Tìm dự án"/>
+                                    </Grid>
+                                </Border>
+
+                                <ComboBox Grid.Column="1" Name="PurgeSort" Width="175" Height="32" Margin="8,0,0,0"
+                                          VerticalContentAlignment="Center" SelectionChanged="PurgeFilterChanged">
+                                    <ComboBoxItem Content="Dung lượng giảm dần" IsSelected="True"/>
+                                    <ComboBoxItem Content="Tên dự án A → Z"/>
+                                    <ComboBoxItem Content="Nhiều thư mục nhất"/>
+                                </ComboBox>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Non-blocking Scan Progress -->
+                    <ProgressBar Grid.Row="1" Name="PurgeLoadingBar" Height="3" IsIndeterminate="True"
+                                 Foreground="#0F766E" Background="#E5E7EB" BorderThickness="0" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                    <!-- Master-Detail Body -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.25*"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Projects List -->
+                        <Border Grid.Column="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Margin="0,0,8,0" ClipToBounds="True">
+                            <Grid>
+                                <ListBox Name="PurgeList" BorderThickness="0" Background="Transparent"
+                                         HorizontalContentAlignment="Stretch" SelectionChanged="PurgeSelectionChanged"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         AutomationProperties.Name="Danh sách dự án có thể dọn">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Padding" Value="12,10"/>
+                                            <Setter Property="BorderBrush" Value="#F3F4F6"/>
+                                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                                            <Setter Property="Background" Value="White"/>
+                                            <Setter Property="Cursor" Value="Hand"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="bd" Property="Background" Value="#F9FAFB"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="bd" Property="Background" Value="#ECFDF5"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                                                        <Border Background="#F3F4F6" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CountBadge}" FontSize="10" FontWeight="SemiBold" Foreground="#4B5563"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding DisplayPath}" FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Width="92">
+                                                    <TextBlock Text="{Binding TotalSizeText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#1F2937" TextAlignment="Right"/>
+                                                    <ProgressBar Value="{Binding SizePercent}" Maximum="100" Height="4" Margin="0,4,0,0"
+                                                                 Style="{StaticResource FlatProgressBar}" Foreground="#0F766E"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- Empty State Overlay -->
+                                <StackPanel Name="PurgeEmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Visibility="Collapsed">
+                                    <TextBlock Text="&#xE943;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Chưa tìm thấy dự án nào cần dọn" FontSize="14" FontWeight="SemiBold" Foreground="#374151" HorizontalAlignment="Center" Margin="0,8,0,4"/>
+                                    <TextBlock Text="Nếu mã nguồn của bạn nằm ngoài các thư mục mặc định, nhấn 'Thư mục quét' ở trên để thêm đường dẫn."
+                                               FontSize="12" Foreground="#6B7280" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right: Project Artifacts & Inline Preview Card -->
+                        <Border Grid.Column="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Project Header + Open Explorer -->
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Name="PurgeDetailName" Text="Chọn một dự án" FontSize="16" FontWeight="Bold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Name="PurgeDetailPath" Text="Nhấp vào dự án bên trái để xem các thư mục build/cache sẽ bị xóa." FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Name="PurgeOpenFolderBtn" Click="PurgeOpenFolder_Click" Content="Mở Explorer" Style="{StaticResource SmallBtn}" VerticalAlignment="Top" IsEnabled="False"/>
+                                </Grid>
+
+                                <!-- Artifacts List Label -->
+                                <TextBlock Grid.Row="1" Text="Thư mục build / bộ nhớ đệm phát hiện" FontSize="12" FontWeight="SemiBold" Foreground="#4B5563" Margin="0,12,0,6"/>
+
+                                <!-- Artifacts Visual List -->
+                                <Border Grid.Row="2" Background="#F9FAFB" BorderBrush="#F3F4F6" BorderThickness="1" CornerRadius="8" MaxHeight="135" Margin="0,0,0,12">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,6">
+                                        <ItemsControl Name="PurgeArtifactsList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,3">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding RelativePath}" FontSize="12" Foreground="#1F2937" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F766E"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Border>
+
+                                <!-- Inline Preview Label -->
+                                <TextBlock Grid.Row="3" Text="Kết quả xem trước &amp; nhật ký dọn" FontSize="12" FontWeight="SemiBold" Foreground="#4B5563" Margin="0,0,0,6"/>
+
+                                <!-- Inline Preview Log -->
+                                <Border Grid.Row="4" Background="#FAFAFA" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
+                                    <TextBox Name="PurgePreviewLog" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                             Padding="10" Background="Transparent" BorderThickness="0"
+                                             FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5" Foreground="#1F2937"
+                                             Text="Chọn dự án rồi nhấn 'Bước 1 · Xem trước' để kiểm tra chi tiết trước khi xóa."/>
+                                </Border>
+
+                                <!-- 2-Step Buttons -->
+                                <Grid Grid.Row="5" Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Name="PurgePreviewBtn" Click="PurgePreview_Click"
+                                            Content="Bước 1 · Xem trước" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0" IsEnabled="False"/>
+                                    <Button Grid.Column="1" Name="PurgeApplyBtn" Click="PurgeApply_Click"
+                                            Content="Bước 2 · Xóa thư mục build…" Style="{StaticResource DangerBtn}" Margin="6,0,0,0" IsEnabled="False"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- VIEW 2C: Dedicated Windows Optimize Checklist View -->
+                <Grid Name="OptimizeView" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Search & Sort Toolbar -->
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Background="White" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="8,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
-                                           Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBox Grid.Column="1" Name="PickerSearch" BorderThickness="0" Background="Transparent"
-                                         Height="32" VerticalContentAlignment="Center" FontSize="13"
-                                         TextChanged="PickerFilterChanged" AutomationProperties.Name="Tìm kiếm"/>
-                            </Grid>
-                        </Border>
-                        <ComboBox Grid.Column="1" Name="PickerSort" Width="170" Height="34" Margin="8,0,0,0"
-                                  VerticalContentAlignment="Center" SelectionChanged="PickerFilterChanged">
-                            <ComboBoxItem Content="Dung lượng giảm dần" IsSelected="True"/>
-                            <ComboBoxItem Content="Tên A → Z"/>
-                        </ComboBox>
-                        <Border Grid.Column="2" Background="#F3F4F6" CornerRadius="6" Padding="10,0" Margin="8,0,0,0">
-                            <TextBlock Name="PickerCount" Text="0 mục" FontSize="12" Foreground="#4B5563" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
+                    <!-- Privilege Context Banner -->
+                    <Border Grid.Row="0" Name="OptPrivBanner" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1"
+                            CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Name="OptPrivIcon" Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16" Foreground="#D97706" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <TextBlock Name="OptPrivTitle" Text="Đang chạy với quyền Người dùng chuẩn" FontSize="13" FontWeight="SemiBold" Foreground="#92400E"/>
+                                <TextBlock Name="OptPrivDesc" Text="Một số bước bảo trì hệ thống (Tối ưu ổ đĩa, Mạng, Kiểm tra SFC) cần quyền Quản trị viên."
+                                           FontSize="12" Foreground="#B45309" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Name="OptRelaunchAdminBtn" Click="RelaunchAsAdmin_Click" Content="Mở lại bằng quyền Admin" Style="{StaticResource SmallBtn}"/>
+                                <Button Name="OptRefreshBtn" Click="OptimizeRefresh_Click" Content="&#xE72C;  Kiểm tra lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
 
-                    <!-- Interactive DataGrid -->
-                    <DataGrid Grid.Row="1" Name="PickerGrid" Style="{StaticResource ModernGrid}" SelectionChanged="PickerSelectionChanged">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Tên mục" Binding="{Binding Name}" Width="2*"/>
-                            <DataGridTextColumn Header="Chi tiết" Binding="{Binding Subtitle}" Width="1.5*"/>
-                            <DataGridTextColumn Header="Dung lượng" Binding="{Binding SizeText}" Width="110"/>
-                            <DataGridTextColumn Header="Phương thức / Vị trí" Binding="{Binding Meta}" Width="1.4*"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- Non-blocking Scan Progress -->
+                    <ProgressBar Grid.Row="1" Name="OptLoadingBar" Height="3" IsIndeterminate="True"
+                                 Foreground="#0284C7" Background="#E5E7EB" BorderThickness="0" Margin="0,0,0,8" Visibility="Collapsed"/>
 
-                    <!-- Selected Item Preview Bar -->
-                    <Border Grid.Row="2" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,10,0,0">
+                    <!-- Checklist Cards Grid -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Name="OptSystemSummary" Text="" FontSize="12" Foreground="#6B7280" Margin="2,0,0,8"/>
+                            <ItemsControl Name="OptCardsList">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,10,10">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+                                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Width="28" Height="28" Background="#F3F4F6" CornerRadius="6" Margin="0,0,8,0">
+                                                            <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                                       FontSize="13.5" Foreground="#0F766E" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="{Binding BadgeBg}" CornerRadius="5" Padding="7,2">
+                                                        <TextBlock Text="{Binding BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding BadgeFg}"/>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock Grid.Row="1" Text="{Binding Details}" FontSize="12" Foreground="#4B5563" TextWrapping="Wrap" LineHeight="18"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Bottom Action Bar -->
+                    <Border Grid.Row="3" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,8,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Name="PickerSelectedTitle" Text="Chọn một mục trong danh sách để xem trước" FontSize="13" FontWeight="SemiBold" Foreground="#111827"/>
-                                <TextBlock Name="PickerSelectedSub" Text="Xem trước giúp kiểm tra chính xác phương thức gỡ hoặc các thư mục sẽ bị xóa." FontSize="12" Foreground="#6B7280" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Name="OptFooterTitle" Text="Đang kiểm tra các bước tối ưu…" FontSize="13" FontWeight="SemiBold" Foreground="#111827"/>
+                                <TextBlock Name="OptFooterSub" Text="Xem trước không làm thay đổi hệ thống." FontSize="12" Foreground="#6B7280" Margin="0,2,0,0"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button Name="PickerPreviewBtn" Click="PickerPreview_Click" Content="Xem trước mục đã chọn" Style="{StaticResource PrimaryBtn}" IsEnabled="False"/>
-                                <Button Name="PickerApplyBtn" Click="PickerApply_Click" Content="Thực thi…" Style="{StaticResource DangerBtn}" IsEnabled="False" Margin="0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Name="OptToggleLogBtn" Click="ToggleLog_Click" Content="Xem nhật ký chi tiết" Style="{StaticResource SecondaryBtn}"/>
+                                <Button Name="OptApplyBtn" Click="OptimizeApply_Click" Content="Chạy tối ưu…" Style="{StaticResource AccentBtn}" IsEnabled="False" Margin="0"/>
                             </StackPanel>
                         </Grid>
                     </Border>
                 </Grid>
 
-                <!-- VIEW 3: Disk Space Analyzer -->
+                <!-- VIEW 3: Disk Space Analyzer (Quick Targets, Drill-down, Non-blocking) -->
                 <Grid Name="AnalyzeView" Visibility="Collapsed">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Analyze Header & Mode Switch -->
-                    <Border Grid.Row="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
+                    <!-- Quick Targets Strip (Drives + Common Profile Folders + Browse) -->
+                    <Border Grid.Row="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Name="AnalyzePathText" Text="Chưa chọn thư mục" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Name="AnalyzeMetaText" Text="Nhấn 'Chọn thư mục…' ở trên để phân tích dung lượng." FontSize="12" Foreground="#6B7280" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Name="AnalyzeTabEntries" Click="AnalyzeSwitchTab" Tag="entries" Content="Thư mục &amp; Tệp" Style="{StaticResource SmallBtn}"/>
-                                <Button Name="AnalyzeTabLarge" Click="AnalyzeSwitchTab" Tag="large" Content="Tệp lớn nhất" Style="{StaticResource SmallBtn}"/>
-                                <Button Name="AnalyzeOpenBtn" Click="AnalyzeOpenExplorer_Click" Content="Mở Explorer" Style="{StaticResource SmallBtn}" IsEnabled="False"/>
-                            </StackPanel>
+                            <TextBlock Text="Quét nhanh:" FontSize="12" FontWeight="SemiBold" Foreground="#6B7280" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ItemsControl Grid.Column="1" Name="AnalyzeQuickTargets">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Click="AnalyzeQuickTarget_Click" Tag="{Binding TargetPath}" Content="{Binding Label}"
+                                                Style="{StaticResource SmallBtn}" Margin="0,2,6,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Grid.Column="2" Name="AnalyzeBrowseBtn" Click="AnalyzeBrowse_Click"
+                                    Content="&#xE8B7;  Chọn thư mục khác…" FontFamily="Segoe Fluent Icons, Segoe UI"
+                                    Style="{StaticResource PrimaryBtn}" Height="30" Padding="12,0" FontSize="12" Margin="6,0,0,0"/>
                         </Grid>
                     </Border>
 
-                    <!-- Analyze Entries DataGrid with Visual Size Bars -->
-                    <DataGrid Grid.Row="1" Name="AnalyzeGrid" Style="{StaticResource ModernGrid}" MouseDoubleClick="AnalyzeGrid_DoubleClick">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Loại" Binding="{Binding TypeIcon}" Width="46">
-                                <DataGridTextColumn.ElementStyle>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-                                        <Setter Property="HorizontalAlignment" Value="Center"/>
-                                        <Setter Property="Foreground" Value="#0F766E"/>
-                                    </Style>
-                                </DataGridTextColumn.ElementStyle>
-                            </DataGridTextColumn>
-                            <DataGridTextColumn Header="Tên / Đường dẫn" Binding="{Binding Name}" Width="2.5*"/>
-                            <DataGridTemplateColumn Header="Tỷ lệ" Width="150">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <ProgressBar Value="{Binding Percent}" Maximum="100" Height="7" Style="{StaticResource FlatProgressBar}"/>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Dung lượng" Binding="{Binding SizeText}" Width="110"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <!-- Navigation + Search + Mode Switch Bar -->
+                    <Border Grid.Row="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Path & Navigation Buttons -->
+                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <Button Name="AnalyzeBackBtn" Click="AnalyzeBack_Click" Content="&#xE72B;"
+                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Quay lại thư mục trước"
+                                            Style="{StaticResource SmallBtn}" Width="30" Padding="0" Margin="0,0,4,0" IsEnabled="False"/>
+                                    <Button Name="AnalyzeUpBtn" Click="AnalyzeUp_Click" Content="&#xE74A;"
+                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="Lên thư mục cha"
+                                            Style="{StaticResource SmallBtn}" Width="30" Padding="0" Margin="0" IsEnabled="False"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock Name="AnalyzePathText" Text="Chọn ổ đĩa hoặc thư mục ở trên để bắt đầu phân tích" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Name="AnalyzeMetaText" Text="Nhấn đúp vào thư mục để đi sâu vào bên trong · Nhấn đúp tệp để mở trong Explorer" FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Name="AnalyzeCancelBtn" Click="AnalyzeCancel_Click" Content="Hủy quét" Style="{StaticResource SmallBtn}" Visibility="Collapsed"/>
+                                    <Button Name="AnalyzeOpenBtn" Click="AnalyzeOpenExplorer_Click" Content="Mở Explorer" Style="{StaticResource SmallBtn}" IsEnabled="False"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Filter + Tabs -->
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Background="#F9FAFB" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="8,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                                   Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox Grid.Column="1" Name="AnalyzeSearch" BorderThickness="0" Background="Transparent"
+                                                 Height="28" VerticalContentAlignment="Center" FontSize="12.5"
+                                                 TextChanged="AnalyzeFilterChanged" AutomationProperties.Name="Lọc nhanh theo tên"/>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <Button Name="AnalyzeTabEntries" Click="AnalyzeSwitchTab" Tag="entries" Content="Thư mục &amp; Tệp (0)" Style="{StaticResource SmallBtn}" Margin="0"/>
+                                    <Button Name="AnalyzeTabLarge" Click="AnalyzeSwitchTab" Tag="large" Content="Tệp lớn nhất (0)" Style="{StaticResource SmallBtn}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Non-blocking Scan Progress Bar -->
+                    <ProgressBar Grid.Row="2" Name="AnalyzeLoadingBar" Height="3" IsIndeterminate="True"
+                                 Foreground="#0F766E" Background="#E5E7EB" BorderThickness="0" Margin="0,0,0,8" Visibility="Collapsed"/>
+
+                    <!-- Analyze Entries DataGrid with Visual Size Bars & Cleanable Badge -->
+                    <Grid Grid.Row="3">
+                        <DataGrid Name="AnalyzeGrid" Style="{StaticResource ModernGrid}" MouseDoubleClick="AnalyzeGrid_DoubleClick">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="" Binding="{Binding TypeIcon}" Width="38">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+                                            <Setter Property="FontSize" Value="14"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter Property="Foreground" Value="{Binding IconBrush}"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTemplateColumn Header="Tên / Đường dẫn" Width="2.5*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
+                                                <Border Background="#FEF3C7" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" Visibility="{Binding CleanableVisibility}">
+                                                    <TextBlock Text="Có thể dọn" FontSize="10" FontWeight="SemiBold" Foreground="#B45309"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Tỷ lệ" Width="175">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="46"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ProgressBar Value="{Binding Percent}" Maximum="100" Height="7" Style="{StaticResource FlatProgressBar}" Foreground="{Binding BarBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding PercentText}" FontSize="11.5" Foreground="#6B7280" TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Dung lượng" Binding="{Binding SizeText}" Width="110">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextAlignment" Value="Right"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <!-- Empty Prompt Overlay -->
+                        <StackPanel Name="AnalyzeEmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                            <TextBlock Text="&#xE9D2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="30" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Chọn một ổ đĩa hoặc thư mục ở trên để phân tích" FontSize="14" FontWeight="SemiBold" Foreground="#374151" HorizontalAlignment="Center" Margin="0,8,0,4"/>
+                            <TextBlock Text="Bạn có thể nhấn đúp vào bất kỳ thư mục nào trong kết quả để đi sâu vào kiểm tra dung lượng chi tiết."
+                                       FontSize="12" Foreground="#6B7280" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380"/>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
 
                 <!-- VIEW 4: Live System Monitor (Status) -->

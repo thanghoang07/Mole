@@ -32,25 +32,63 @@ public partial class MainWindow : Window
         string? ExtraCommand = null,
         bool ApplyIsAccent = false);
 
-    public sealed class PickerItem
+    public sealed class AppItem
     {
         public required string Id { get; init; }
         public required string Name { get; init; }
-        public required string Subtitle { get; init; }
-        public required string SizeText { get; init; }
+        public required string Publisher { get; init; }
+        public required string Version { get; init; }
+        public required string PublisherLine { get; init; }
+        public required bool IsStore { get; init; }
+        public required string SourceLabel { get; init; }
+        public required Brush BadgeBg { get; init; }
+        public required Brush BadgeFg { get; init; }
         public required long SizeKb { get; init; }
-        public required string Meta { get; init; }
+        public required string SizeText { get; init; }
+        public required double SizePercent { get; init; }
+        public required string Method { get; init; }
+    }
+
+    public sealed class ArtifactItem
+    {
+        public required string FullPath { get; init; }
+        public required string RelativePath { get; init; }
+        public required long SizeKb { get; init; }
+        public required string SizeText { get; init; }
+    }
+
+    public sealed class ProjectItem
+    {
+        public required string Path { get; init; }
+        public required string Name { get; init; }
+        public required string DisplayPath { get; init; }
+        public required long TotalSizeKb { get; init; }
+        public required string TotalSizeText { get; init; }
+        public required double SizePercent { get; init; }
+        public required int ArtifactCount { get; init; }
+        public required string CountBadge { get; init; }
+        public required List<ArtifactItem> Artifacts { get; init; }
+    }
+
+    public sealed class QuickTargetItem
+    {
+        public required string Label { get; init; }
+        public required string TargetPath { get; init; }
     }
 
     public sealed class AnalyzeRow
     {
         public required string TypeIcon { get; init; }
+        public required Brush IconBrush { get; init; }
+        public required Brush BarBrush { get; init; }
+        public required Visibility CleanableVisibility { get; init; }
         public required string Name { get; init; }
         public required string FullPath { get; init; }
         public required bool IsDir { get; init; }
         public required long Size { get; init; }
         public required string SizeText { get; init; }
         public required double Percent { get; init; }
+        public required string PercentText { get; init; }
     }
 
     public sealed class ProcessRow
@@ -81,6 +119,16 @@ public partial class MainWindow : Window
         public required string TxText { get; init; }
     }
 
+    public sealed class OptimizeCardItem
+    {
+        public required string Icon { get; init; }
+        public required string Title { get; init; }
+        public required string Details { get; init; }
+        public required string BadgeText { get; init; }
+        public required Brush BadgeBg { get; init; }
+        public required Brush BadgeFg { get; init; }
+    }
+
     private readonly Tool[] tools =
     {
         new("Dọn tệp", "Dọn bộ nhớ đệm, nhật ký và tệp tạm của tài khoản Windows.",
@@ -109,18 +157,41 @@ public partial class MainWindow : Window
     private Process? activeProcess;
 
     // Independent live system monitor state (never blocks tab switching)
-    private Process? statusProcess;
-    private int statusRunId;
+    private readonly ScanSlot statusScan = new();
     private bool statusPausedByUser;
     private readonly Queue<double> cpuHistory = new();
     private readonly Queue<double> ramHistory = new();
     private const int SparklineMaxPoints = 30;
 
-    private List<PickerItem> allPickerItems = new();
-    private string? previewedTargetId;
+    // Independent Uninstall Apps state (auto-loaded, cached per session, non-blocking scan)
+    private readonly ScanSlot uninstallScan = new();
+    private bool uninstallLoaded;
+    private bool uninstallLoading;
+    private List<AppItem> allUninstallApps = new();
+    private string? previewedAppId;
+
+    // Independent Windows Optimize state (auto-previewed, cached per session, non-blocking scan)
+    private readonly ScanSlot optimizeScan = new();
+    private bool optimizeLoaded;
+    private bool optimizeLoading;
+    private bool optimizeReadyToApply;
+    private string optimizeLastLog = "";
+    private bool isAdministrator;
+
+    // Independent Purge Projects state (auto-scanned, cached per session, non-blocking scan)
+    private readonly ScanSlot purgeScan = new();
+    private bool purgeLoaded;
+    private bool purgeLoading;
+    private List<ProjectItem> allPurgeProjects = new();
+    private string? previewedProjectPath;
+
     private bool showingLogOverlay;
 
+    // Independent Disk Space Analyzer state (non-blocking, drill-down history)
+    private readonly ScanSlot analyzeScan = new();
+    private bool analyzeLoading;
     private string? analyzedRootPath;
+    private readonly Stack<string> analyzeHistory = new();
     private List<AnalyzeRow> analyzeEntries = new();
     private List<AnalyzeRow> analyzeLargeFiles = new();
     private string analyzeMode = "entries";
@@ -132,6 +203,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DetectPrivileges();
         RefreshDiskInfo();
+        PopulateAnalyzeQuickTargets();
         Menu.ItemsSource = tools;
         Menu.SelectedIndex = 0;
     }
@@ -142,13 +214,44 @@ public partial class MainWindow : Window
         {
             using var identity = WindowsIdentity.GetCurrent();
             var principal = new WindowsPrincipal(identity);
-            bool isAdmin = principal.IsInRole(WindowsBuiltInRole.Administrator);
-            PrivText.Text = isAdmin ? "Quyền: Quản trị viên" : "Quyền: Người dùng chuẩn";
-            PrivDot.Fill = new SolidColorBrush(isAdmin ? Color.FromRgb(15, 118, 110) : Color.FromRgb(107, 114, 128));
+            isAdministrator = principal.IsInRole(WindowsBuiltInRole.Administrator);
+            PrivText.Text = isAdministrator ? "Quyền: Quản trị viên" : "Quyền: Người dùng chuẩn";
+            PrivDot.Fill = new SolidColorBrush(isAdministrator ? Color.FromRgb(15, 118, 110) : Color.FromRgb(107, 114, 128));
         }
         catch
         {
+            isAdministrator = false;
             PrivText.Text = "Quyền: Người dùng chuẩn";
+        }
+        ConfigureOptimizePrivilegeBanner();
+    }
+
+    private void ConfigureOptimizePrivilegeBanner()
+    {
+        if (OptPrivBanner == null) return;
+        if (isAdministrator)
+        {
+            OptPrivBanner.Background = new SolidColorBrush(Color.FromRgb(236, 253, 245));
+            OptPrivBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(167, 243, 208));
+            OptPrivIcon.Text = "\uE73E";
+            OptPrivIcon.Foreground = new SolidColorBrush(Color.FromRgb(5, 150, 105));
+            OptPrivTitle.Text = "Đang có đầy đủ quyền Quản trị viên (Administrator)";
+            OptPrivTitle.Foreground = new SolidColorBrush(Color.FromRgb(6, 95, 70));
+            OptPrivDesc.Text = "Tất cả các bước bảo trì hệ thống (Tối ưu ổ đĩa, Mạng, DNS, Kiểm tra tệp hệ thống SFC) đều khả dụng.";
+            OptPrivDesc.Foreground = new SolidColorBrush(Color.FromRgb(4, 120, 87));
+            OptRelaunchAdminBtn.Visibility = Hidden;
+        }
+        else
+        {
+            OptPrivBanner.Background = new SolidColorBrush(Color.FromRgb(255, 251, 235));
+            OptPrivBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(253, 230, 138));
+            OptPrivIcon.Text = "\uE7BA";
+            OptPrivIcon.Foreground = new SolidColorBrush(Color.FromRgb(217, 119, 6));
+            OptPrivTitle.Text = "Đang chạy với quyền Người dùng chuẩn";
+            OptPrivTitle.Foreground = new SolidColorBrush(Color.FromRgb(146, 64, 14));
+            OptPrivDesc.Text = "Các bước Tối ưu ổ đĩa, Tối ưu mạng và Kiểm tra tệp hệ thống (SFC) cần quyền Quản trị viên để thực thi.";
+            OptPrivDesc.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+            OptRelaunchAdminBtn.Visibility = Visibility.Visible;
         }
     }
 
@@ -222,7 +325,9 @@ public partial class MainWindow : Window
     private void HideAllViews()
     {
         OverviewView.Visibility = Hidden;
-        PickerView.Visibility = Hidden;
+        UninstallView.Visibility = Hidden;
+        OptimizeView.Visibility = Hidden;
+        PurgeView.Visibility = Hidden;
         AnalyzeView.Visibility = Hidden;
         StatusView.Visibility = Hidden;
         LogContainer.Visibility = Hidden;
@@ -231,11 +336,31 @@ public partial class MainWindow : Window
     private void ShowActiveToolView()
     {
         HideAllViews();
+        bool selfContained = Current.Command is "status" or "uninstall-list" or "optimize" or "purge-list" or "analyze";
         if (showingLogOverlay)
         {
             LogContainer.Visibility = Visibility.Visible;
+            if (selfContained)
+            {
+                ActionBarGrid.Visibility = Visibility.Visible;
+                Scan.Visibility = Hidden;
+                Clean.Visibility = Hidden;
+                Extra.Visibility = Hidden;
+                StepHint.Text = "";
+                ToggleLogBtn.Visibility = Visibility.Visible;
+            }
             ToggleLogBtn.Content = "Quay lại giao diện chính";
             return;
+        }
+
+        if (selfContained)
+        {
+            ActionBarGrid.Visibility = Hidden;
+        }
+        else
+        {
+            ActionBarGrid.Visibility = Visibility.Visible;
+            Scan.Visibility = Visibility.Visible;
         }
 
         ToggleLogBtn.Content = "Xem nhật ký chi tiết";
@@ -245,8 +370,13 @@ public partial class MainWindow : Window
                 OverviewView.Visibility = Visibility.Visible;
                 break;
             case "uninstall-list":
+                UninstallView.Visibility = Visibility.Visible;
+                break;
+            case "optimize":
+                OptimizeView.Visibility = Visibility.Visible;
+                break;
             case "purge-list":
-                PickerView.Visibility = Visibility.Visible;
+                PurgeView.Visibility = Visibility.Visible;
                 break;
             case "analyze":
                 AnalyzeView.Visibility = Visibility.Visible;
@@ -264,6 +394,10 @@ public partial class MainWindow : Window
     {
         var page = Current;
         bool isStatusPage = page.Command == "status";
+        bool isUninstallPage = page.Command == "uninstall-list";
+        bool isOptimizePage = page.Command == "optimize";
+        bool isPurgePage = page.Command == "purge-list";
+        bool isAnalyzePage = page.Command == "analyze";
 
         // Stop live monitor automatically when leaving Status tab; auto-start when entering
         if (!isStatusPage)
@@ -274,7 +408,8 @@ public partial class MainWindow : Window
 
         Heading.Text = page.Title;
         Intro.Text = page.Description;
-        ActionBarGrid.Visibility = isStatusPage ? Hidden : Visibility.Visible;
+        ActionBarGrid.Visibility = (isStatusPage || isUninstallPage || isOptimizePage || isPurgePage || isAnalyzePage) ? Hidden : Visibility.Visible;
+        Scan.Visibility = Visibility.Visible;
         Scan.Content = page.Action;
 
         Clean.Content = page.Apply;
@@ -285,33 +420,58 @@ public partial class MainWindow : Window
         Extra.Content = page.ExtraLabel;
         Extra.Visibility = page.ExtraLabel == null ? Hidden : Visibility.Visible;
 
-        StepHint.Text = page.Command is "clean" or "optimize"
+        StepHint.Text = page.Command == "clean"
             ? "Chạy bước 1 để xem trước trước khi mở khóa bước 2."
             : "";
 
         SummaryBanner.Visibility = Hidden;
         showingLogOverlay = false;
 
-        bool hasRichView = page.Command is "clean" or "uninstall-list" or "purge-list" or "analyze";
+        bool hasRichView = page.Command == "clean";
         ToggleLogBtn.Visibility = hasRichView ? Visibility.Visible : Hidden;
 
-        if (page.Command is "uninstall-list" or "purge-list")
-        {
-            allPickerItems.Clear();
-            PickerGrid.ItemsSource = null;
-            PickerSearch.Text = "";
-            PickerCount.Text = "0 mục";
-            previewedTargetId = null;
-            UpdatePickerSelectionBar();
-            PickerApplyBtn.Content = page.Command == "uninstall-list" ? "Gỡ ứng dụng…" : "Xóa thư mục build…";
-        }
-
-        Log.Text = page.Hint;
+        Log.Text = isOptimizePage && !string.IsNullOrEmpty(optimizeLastLog) ? optimizeLastLog : page.Hint;
         ShowActiveToolView();
 
         if (isStatusPage)
         {
             StartStatusMonitor();
+        }
+        else if (isUninstallPage)
+        {
+            if (!uninstallLoaded && !uninstallLoading)
+                _ = LoadUninstallAppsAsync(forceRefresh: false);
+            else if (uninstallLoading)
+                UpdateStatus("Đang tải danh sách ứng dụng đã cài… (có thể chuyển tab tự do)", "busy");
+            else
+                UpdateStatus($"Đã sẵn sàng ({allUninstallApps.Count} ứng dụng).", "ready");
+        }
+        else if (isOptimizePage)
+        {
+            if (!optimizeLoaded && !optimizeLoading)
+                _ = RunOptimizePreviewAsync(forceRefresh: false);
+            else if (optimizeLoading)
+                UpdateStatus("Đang kiểm tra các bước tối ưu Windows… (có thể chuyển tab tự do)", "busy");
+            else
+                UpdateStatus("Đã sẵn sàng. Xem danh sách kiểm tra ở trên.", "ready");
+        }
+        else if (isPurgePage)
+        {
+            if (!purgeLoaded && !purgeLoading)
+                _ = LoadPurgeProjectsAsync(forceRefresh: false);
+            else if (purgeLoading)
+                UpdateStatus("Đang quét thư mục build trong các dự án… (có thể chuyển tab tự do)", "busy");
+            else
+                UpdateStatus($"Đã sẵn sàng ({allPurgeProjects.Count} dự án).", "ready");
+        }
+        else if (isAnalyzePage)
+        {
+            if (analyzeLoading)
+                UpdateStatus("Đang phân tích dung lượng… (có thể chuyển tab tự do)", "busy");
+            else if (!string.IsNullOrEmpty(analyzedRootPath))
+                UpdateStatus($"Đang xem phân tích: {analyzedRootPath}", "ready");
+            else
+                UpdateStatus("Chọn một ổ đĩa hoặc thư mục ở trên để phân tích.", "ready");
         }
         else
         {
@@ -386,74 +546,1085 @@ public partial class MainWindow : Window
         UpdateStatus("Đã xóa nội dung nhật ký.", "ready");
     }
 
-    // --- Interactive Picker (Uninstall & Purge) ---
+    // --- Dedicated Master-Detail Uninstall Apps (Auto-load, Cached, Inline Preview) ---
 
-    private void PickerFilterChanged(object sender, EventArgs e)
+    private void UninstallRefresh_Click(object sender, RoutedEventArgs e)
     {
-        if (PickerGrid == null || allPickerItems == null) return;
-        var q = (PickerSearch?.Text ?? "").Trim();
-        IEnumerable<PickerItem> filtered = allPickerItems;
-        if (!string.IsNullOrEmpty(q))
+        if (busy) return;
+        _ = LoadUninstallAppsAsync(forceRefresh: true);
+    }
+
+    private void StopUninstallListLoad()
+    {
+        uninstallScan.Stop();
+        uninstallLoading = false;
+    }
+
+    private async Task LoadUninstallAppsAsync(bool forceRefresh)
+    {
+        int loadId = uninstallScan.Begin();
+        uninstallLoading = true;
+        UninstallLoadingBar.Visibility = Visibility.Visible;
+        UninstallRefreshBtn.IsEnabled = false;
+        if (forceRefresh || !uninstallLoaded)
         {
-            filtered = filtered.Where(x =>
-                x.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                x.Subtitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                x.Meta.Contains(q, StringComparison.OrdinalIgnoreCase));
+            UninstallSummaryCount.Text = "Đang quét danh sách ứng dụng Windows…";
+            UninstallSummarySize.Text = "";
+        }
+        if (Current.Command == "uninstall-list")
+            UpdateStatus("Đang quét danh sách ứng dụng… (có thể chuyển tab tự do)", "busy");
+
+        try
+        {
+            var process = MoleProcess.Start(MoleProcess.Bridge("uninstall-list"));
+            if (!uninstallScan.Attach(loadId, process)) return;
+
+            string? jsonPayload = null;
+            var errors = await MoleProcess.PumpAsync(process, line =>
+            {
+                if (line.StartsWith(MoleProcess.JsonMarker, StringComparison.Ordinal))
+                    jsonPayload = line.Substring(MoleProcess.JsonMarker.Length);
+            }, () => uninstallScan.IsCurrent(loadId));
+            if (!uninstallScan.IsCurrent(loadId)) return;
+
+            if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(jsonPayload))
+            {
+                ParseUninstallAppsJson(jsonPayload);
+                uninstallLoaded = true;
+                if (Current.Command == "uninstall-list")
+                    UpdateStatus($"Đã tải {allUninstallApps.Count} ứng dụng.", "ready");
+            }
+            else
+            {
+                UninstallSummaryCount.Text = "Không tải được danh sách ứng dụng.";
+                UninstallSummarySize.Text = string.IsNullOrWhiteSpace(errors) ? "" : errors.Trim();
+                if (Current.Command == "uninstall-list")
+                    UpdateStatus("Không thể tải danh sách ứng dụng.", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (uninstallScan.IsCurrent(loadId))
+            {
+                UninstallSummaryCount.Text = "Lỗi khi quét ứng dụng.";
+                UninstallSummarySize.Text = ex.Message;
+                if (Current.Command == "uninstall-list")
+                    UpdateStatus("Lỗi khi quét danh sách ứng dụng.", "error");
+            }
+        }
+        finally
+        {
+            if (uninstallScan.IsCurrent(loadId))
+            {
+                uninstallScan.Complete(loadId);
+                uninstallLoading = false;
+                UninstallLoadingBar.Visibility = Hidden;
+                UninstallRefreshBtn.IsEnabled = !busy;
+            }
+        }
+    }
+
+    private void ParseUninstallAppsJson(string json)
+    {
+        var raw = new List<(string id, string name, string pub, string ver, bool isStore, long sizeKb, string sizeText, string method)>();
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var elements = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList() : new List<JsonElement> { root };
+        long maxSizeKb = 1;
+        foreach (var el in elements)
+        {
+            if (el.ValueKind != JsonValueKind.Object) continue;
+            var id = GetStr(el, "id");
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var name = GetStr(el, "name");
+            var pub = GetStr(el, "publisher");
+            var ver = GetStr(el, "version");
+            var src = GetStr(el, "source");
+            bool isStore = id.StartsWith("pkg:", StringComparison.OrdinalIgnoreCase)
+                        || src.Contains("Store", StringComparison.OrdinalIgnoreCase)
+                        || src.Contains("Appx", StringComparison.OrdinalIgnoreCase);
+            long sizeKb = GetLong(el, "size_kb");
+            if (sizeKb > maxSizeKb) maxSizeKb = sizeKb;
+            raw.Add((id, name, pub, ver, isStore, sizeKb, GetStr(el, "size_text"), GetStr(el, "method")));
         }
 
-        bool sortBySize = PickerSort == null || PickerSort.SelectedIndex == 0;
-        var list = (sortBySize
-            ? filtered.OrderByDescending(x => x.SizeKb).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
-            : filtered.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)).ToList();
+        var storeBg = new SolidColorBrush(Color.FromRgb(239, 246, 255));
+        var storeFg = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+        var deskBg = new SolidColorBrush(Color.FromRgb(243, 244, 246));
+        var deskFg = new SolidColorBrush(Color.FromRgb(75, 85, 99));
 
-        PickerGrid.ItemsSource = list;
-        PickerCount.Text = $"{list.Count} mục";
-    }
-
-    private void PickerSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        UpdatePickerSelectionBar();
-    }
-
-    private void UpdatePickerSelectionBar()
-    {
-        var item = PickerGrid?.SelectedItem as PickerItem;
-        if (item == null)
+        allUninstallApps = raw.Select(r =>
         {
-            PickerSelectedTitle.Text = "Chọn một mục trong danh sách để xem trước";
-            PickerSelectedSub.Text = "Xem trước giúp kiểm tra chính xác phương thức gỡ hoặc các thư mục sẽ bị xóa.";
-            PickerPreviewBtn.IsEnabled = false;
-            PickerApplyBtn.IsEnabled = false;
+            string pubLine = string.IsNullOrWhiteSpace(r.pub)
+                ? (string.IsNullOrWhiteSpace(r.ver) ? "Không rõ nhà phát hành" : $"Phiên bản {r.ver}")
+                : (string.IsNullOrWhiteSpace(r.ver) ? r.pub : $"{r.pub}  ·  v{r.ver}");
+            return new AppItem
+            {
+                Id = r.id,
+                Name = r.name,
+                Publisher = string.IsNullOrWhiteSpace(r.pub) ? "Không rõ" : r.pub,
+                Version = string.IsNullOrWhiteSpace(r.ver) ? "—" : r.ver,
+                PublisherLine = pubLine,
+                IsStore = r.isStore,
+                SourceLabel = r.isStore ? "Store" : "Desktop",
+                BadgeBg = r.isStore ? storeBg : deskBg,
+                BadgeFg = r.isStore ? storeFg : deskFg,
+                SizeKb = r.sizeKb,
+                SizeText = string.IsNullOrWhiteSpace(r.sizeText) ? "—" : r.sizeText,
+                SizePercent = r.sizeKb > 0 ? Math.Max(3, Math.Min(100, 100d * r.sizeKb / maxSizeKb)) : 0,
+                Method = string.IsNullOrWhiteSpace(r.method) ? "Trình gỡ mặc định" : r.method
+            };
+        }).ToList();
+
+        previewedAppId = null;
+        ApplyUninstallFilter();
+        UpdateUninstallDetailCard();
+    }
+
+    private void UninstallFilterChanged(object sender, EventArgs e)
+    {
+        ApplyUninstallFilter();
+    }
+
+    private void ApplyUninstallFilter()
+    {
+        if (UninstallList == null || allUninstallApps == null) return;
+        var q = (UninstallSearch?.Text ?? "").Trim();
+        int srcIdx = UninstallSourceFilter?.SelectedIndex ?? 0;
+        int sortIdx = UninstallSort?.SelectedIndex ?? 0;
+
+        IEnumerable<AppItem> filtered = allUninstallApps;
+        if (srcIdx == 1) filtered = filtered.Where(a => !a.IsStore);
+        else if (srcIdx == 2) filtered = filtered.Where(a => a.IsStore);
+
+        if (!string.IsNullOrEmpty(q))
+        {
+            filtered = filtered.Where(a =>
+                a.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                a.Publisher.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                a.Method.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var list = (sortIdx switch
+        {
+            1 => filtered.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => filtered.OrderBy(a => a.Publisher, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => filtered.OrderByDescending(a => a.SizeKb).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
+        }).ToList();
+
+        UninstallList.ItemsSource = list;
+
+        long totalBytes = list.Sum(a => a.SizeKb) * 1024L;
+        UninstallSummaryCount.Text = list.Count == allUninstallApps.Count
+            ? $"{list.Count} ứng dụng đã cài"
+            : $"Hiển thị {list.Count} / {allUninstallApps.Count} ứng dụng";
+        UninstallSummarySize.Text = totalBytes > 0 ? $"·  Tổng dung lượng ước tính: {FormatBytes(totalBytes)}" : "";
+    }
+
+    private void UninstallSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateUninstallDetailCard();
+    }
+
+    private void UpdateUninstallDetailCard()
+    {
+        var app = UninstallList?.SelectedItem as AppItem;
+        if (app == null)
+        {
+            AppDetailName.Text = "Chọn một ứng dụng";
+            AppDetailPub.Text = "Nhấp vào ứng dụng bên trái để xem chi tiết và xem trước quá trình gỡ.";
+            AppDetailSize.Text = "—";
+            AppDetailSource.Text = "—";
+            AppDetailMethod.Text = "—";
+            UninstallPreviewBtn.IsEnabled = false;
+            UninstallApplyBtn.IsEnabled = false;
             return;
         }
 
-        PickerSelectedTitle.Text = $"{item.Name}  ({item.SizeText})";
-        PickerSelectedSub.Text = string.IsNullOrWhiteSpace(item.Meta) ? item.Subtitle : $"{item.Subtitle} · {item.Meta}";
-        PickerPreviewBtn.IsEnabled = !busy;
-        PickerApplyBtn.IsEnabled = !busy && previewedTargetId == item.Id;
+        AppDetailName.Text = app.Name;
+        AppDetailPub.Text = app.PublisherLine;
+        AppDetailSize.Text = app.SizeText;
+        AppDetailSource.Text = app.IsStore ? "Microsoft Store (AppX)" : "Windows Desktop (Win32)";
+        AppDetailMethod.Text = app.Method;
+        UninstallPreviewBtn.IsEnabled = !busy;
+        UninstallApplyBtn.IsEnabled = !busy && previewedAppId == app.Id;
+
+        if (previewedAppId != app.Id && !busy)
+        {
+            UninstallPreviewLog.Text = $"Nhấn 'Bước 1 · Xem trước' để kiểm tra trình gỡ và các thư mục còn sót của {app.Name}.";
+        }
     }
 
-    private async void PickerPreview_Click(object sender, RoutedEventArgs e)
+    private async void UninstallPreview_Click(object sender, RoutedEventArgs e)
     {
-        if (PickerGrid.SelectedItem is not PickerItem item) return;
-        var cmd = Current.Command == "uninstall-list" ? "uninstall-preview" : "purge-preview";
-        await RunAsync(cmd, item.Id);
+        if (UninstallList.SelectedItem is not AppItem app) return;
+        await RunInlineUninstallTaskAsync("uninstall-preview", app);
     }
 
-    private async void PickerApply_Click(object sender, RoutedEventArgs e)
+    private async void UninstallApply_Click(object sender, RoutedEventArgs e)
     {
-        if (PickerGrid.SelectedItem is not PickerItem item) return;
-        bool isApp = Current.Command == "uninstall-list";
-        string question = isApp
-            ? $"Gỡ ứng dụng '{item.Name}' ({item.Meta}) và xử lý thư mục còn sót?"
-            : $"Xóa vĩnh viễn các thư mục build đã liệt kê trong dự án '{item.Name}' ({item.SizeText})?";
-        if (!Confirm(question)) return;
-
-        var cmd = isApp ? "uninstall-apply" : "purge-apply";
-        await RunAsync(cmd, item.Id);
+        if (UninstallList.SelectedItem is not AppItem app) return;
+        if (!Confirm($"Gỡ ứng dụng '{app.Name}' ({app.Method}) và xử lý thư mục còn sót?")) return;
+        await RunInlineUninstallTaskAsync("uninstall-apply", app);
     }
 
-    // --- Analyze View ---
+    private async Task RunInlineUninstallTaskAsync(string command, AppItem app)
+    {
+        if (busy) return;
+        busy = true;
+        stopped = false;
+        bool isApply = command == "uninstall-apply";
+        currentTaskCancellable = !isApply;
+
+        // Only lock Sidebar during real destructive uninstall; allow browsing during read-only preview
+        if (isApply) Menu.IsEnabled = false;
+        UninstallRefreshBtn.IsEnabled = false;
+        UninstallPreviewBtn.IsEnabled = false;
+        UninstallApplyBtn.IsEnabled = false;
+        UninstallList.IsEnabled = !isApply;
+        BusyBar.Visibility = Visibility.Visible;
+
+        UninstallPreviewLog.Text = (isApply ? $"Đang gỡ ứng dụng {app.Name}…" : $"Đang xem trước quá trình gỡ {app.Name}…") + Environment.NewLine;
+        UpdateStatus(isApply ? $"Đang gỡ {app.Name}…" : $"Đang xem trước {app.Name}…", "busy");
+
+        try
+        {
+            using var process = MoleProcess.Start(MoleProcess.Bridge(command, app.Id));
+            activeProcess = process;
+
+            var errors = await MoleProcess.PumpAsync(process, line =>
+            {
+                UninstallPreviewLog.AppendText(MoleProcess.StripAnsi(line) + Environment.NewLine);
+                UninstallPreviewLog.ScrollToEnd();
+            });
+            if (!string.IsNullOrWhiteSpace(errors))
+            {
+                UninstallPreviewLog.AppendText(errors + Environment.NewLine);
+                UninstallPreviewLog.ScrollToEnd();
+            }
+
+            bool ok = !stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
+            if (!isApply && ok)
+            {
+                previewedAppId = app.Id;
+                UpdateStatus($"Đã xem trước '{app.Name}'. Bạn có thể bấm Bước 2 · Gỡ ứng dụng.", "success");
+            }
+            else if (isApply && ok)
+            {
+                previewedAppId = null;
+                allUninstallApps.RemoveAll(a => a.Id == app.Id);
+                ApplyUninstallFilter();
+                RefreshDiskInfo();
+                UninstallPreviewLog.AppendText(Environment.NewLine + $"✓ Đã gỡ '{app.Name}' thành công.");
+                UpdateStatus($"Đã gỡ '{app.Name}' thành công.", "success");
+            }
+            else
+            {
+                UpdateStatus("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            UninstallPreviewLog.AppendText(ex.Message + Environment.NewLine);
+            UpdateStatus("Không thể hoàn tất thao tác.", "error");
+        }
+        finally
+        {
+            activeProcess = null;
+            busy = false;
+            currentTaskCancellable = false;
+            BusyBar.Visibility = Visibility.Hidden;
+            Menu.IsEnabled = true;
+            UninstallList.IsEnabled = true;
+            UninstallRefreshBtn.IsEnabled = !uninstallLoading;
+            UpdateUninstallDetailCard();
+        }
+    }
+
+    // --- Dedicated Windows Optimize Checklist (Auto-preview, Cached, Admin Relaunch) ---
+
+    private void OptimizeRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        _ = RunOptimizePreviewAsync(forceRefresh: true);
+    }
+
+    private void RelaunchAsAdmin_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy)
+        {
+            MessageBox.Show(this, "Vui lòng đợi thao tác hiện tại hoàn tất trước khi mở lại.", "Tối ưu Windows");
+            return;
+        }
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return;
+            StopStatusMonitor();
+            StopUninstallListLoad();
+            StopOptimizeScan();
+            StopPurgeScan();
+            StopAnalyzeScan();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = true,
+                Verb = "runas"
+            });
+            Application.Current.Shutdown();
+        }
+        catch (Win32Exception)
+        {
+            // User declined UAC prompt; stay open cleanly.
+            UpdateStatus("Đã hủy yêu cầu nâng quyền Quản trị viên.", "info");
+        }
+    }
+
+    private void StopOptimizeScan()
+    {
+        optimizeScan.Stop();
+        optimizeLoading = false;
+    }
+
+    private async Task RunOptimizePreviewAsync(bool forceRefresh)
+    {
+        int scanId = optimizeScan.Begin();
+        optimizeLoading = true;
+        optimizeReadyToApply = false;
+        OptLoadingBar.Visibility = Visibility.Visible;
+        OptRefreshBtn.IsEnabled = false;
+        OptApplyBtn.IsEnabled = false;
+        if (forceRefresh || !optimizeLoaded)
+        {
+            OptFooterTitle.Text = "Đang kiểm tra trạng thái hệ thống & các bước tối ưu…";
+            OptFooterSub.Text = "Chạy xem trước (dry-run), không làm thay đổi hệ thống.";
+        }
+        if (Current.Command == "optimize")
+            UpdateStatus("Đang kiểm tra các bước tối ưu Windows… (có thể chuyển tab tự do)", "busy");
+
+        var sb = new StringBuilder();
+        try
+        {
+            var process = MoleProcess.Start(MoleProcess.Bridge("optimize"));
+            if (!optimizeScan.Attach(scanId, process)) return;
+
+            var errors = await MoleProcess.PumpAsync(process,
+                line => sb.AppendLine(MoleProcess.StripAnsi(line)),
+                () => optimizeScan.IsCurrent(scanId));
+            if (!string.IsNullOrWhiteSpace(errors)) sb.AppendLine(errors);
+            if (!optimizeScan.IsCurrent(scanId)) return;
+
+            optimizeLastLog = sb.ToString();
+            if (Current.Command == "optimize") Log.Text = optimizeLastLog;
+
+            bool ok = process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors)
+                   && optimizeLastLog.Contains("Dry run complete", StringComparison.OrdinalIgnoreCase);
+
+            RenderOptimizeCards(optimizeLastLog, isApplied: false);
+            optimizeLoaded = true;
+            optimizeReadyToApply = ok;
+            OptApplyBtn.IsEnabled = ok && !busy;
+
+            if (Current.Command == "optimize")
+                UpdateStatus(ok ? "Kiểm tra hoàn tất. Sẵn sàng chạy tối ưu." : "Kiểm tra chưa hoàn tất. Xem nhật ký chi tiết.", ok ? "ready" : "error");
+        }
+        catch (Exception ex)
+        {
+            if (optimizeScan.IsCurrent(scanId))
+            {
+                OptFooterTitle.Text = "Không thể kiểm tra tối ưu Windows.";
+                OptFooterSub.Text = ex.Message;
+                if (Current.Command == "optimize")
+                    UpdateStatus("Lỗi khi kiểm tra tối ưu Windows.", "error");
+            }
+        }
+        finally
+        {
+            if (optimizeScan.IsCurrent(scanId))
+            {
+                optimizeScan.Complete(scanId);
+                optimizeLoading = false;
+                OptLoadingBar.Visibility = Hidden;
+                OptRefreshBtn.IsEnabled = !busy;
+                OptApplyBtn.IsEnabled = optimizeReadyToApply && !busy;
+            }
+        }
+    }
+
+    private async void OptimizeApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy || !optimizeReadyToApply) return;
+        if (!Confirm("Chạy các bước bảo trì đã xem trước với quyền hiện tại?")) return;
+
+        busy = true;
+        stopped = false;
+        currentTaskCancellable = false;
+        Menu.IsEnabled = false;
+        OptRefreshBtn.IsEnabled = false;
+        OptApplyBtn.IsEnabled = false;
+        OptRelaunchAdminBtn.IsEnabled = false;
+        BusyBar.Visibility = Visibility.Visible;
+        OptFooterTitle.Text = "Đang thực thi các bước tối ưu Windows…";
+        OptFooterSub.Text = "Vui lòng đợi quá trình bảo trì hoàn tất.";
+        UpdateStatus("Đang chạy tối ưu Windows…", "busy");
+
+        var sb = new StringBuilder();
+        try
+        {
+            using var process = MoleProcess.Start(MoleProcess.Bridge("optimize-apply"));
+            activeProcess = process;
+            var errors = await MoleProcess.PumpAsync(process, line => sb.AppendLine(MoleProcess.StripAnsi(line)));
+            if (!string.IsNullOrWhiteSpace(errors)) sb.AppendLine(errors);
+
+            optimizeLastLog = sb.ToString();
+            Log.Text = optimizeLastLog;
+
+            bool ok = process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
+            RenderOptimizeCards(optimizeLastLog, isApplied: true);
+            OptFooterTitle.Text = ok ? "Đã hoàn tất tối ưu Windows" : "Quá trình tối ưu chưa hoàn tất";
+            OptFooterSub.Text = ok ? "Các bước hợp lệ đã được áp dụng và ghi vào lịch sử." : "Nhấn 'Xem nhật ký chi tiết' để kiểm tra lỗi.";
+            UpdateStatus(ok ? "Tối ưu Windows hoàn tất." : "Tối ưu Windows có cảnh báo/lỗi.", ok ? "success" : "error");
+        }
+        catch (Exception ex)
+        {
+            OptFooterTitle.Text = "Lỗi khi chạy tối ưu Windows";
+            OptFooterSub.Text = ex.Message;
+            UpdateStatus("Không thể hoàn tất tối ưu Windows.", "error");
+        }
+        finally
+        {
+            activeProcess = null;
+            busy = false;
+            BusyBar.Visibility = Visibility.Hidden;
+            Menu.IsEnabled = true;
+            OptRefreshBtn.IsEnabled = true;
+            OptRelaunchAdminBtn.IsEnabled = true;
+            OptApplyBtn.IsEnabled = optimizeReadyToApply;
+        }
+    }
+
+    private void RenderOptimizeCards(string output, bool isApplied)
+    {
+        var lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.None);
+        var sections = new List<(string Header, List<string> Body)>();
+        string? currentHeader = null;
+        var currentBody = new List<string>();
+        string sysLine = "";
+        string applySummary = "";
+
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("====", StringComparison.Ordinal)) continue;
+            if (trimmed.Contains("System", StringComparison.Ordinal) && trimmed.Contains("RAM", StringComparison.Ordinal))
+            {
+                sysLine = trimmed.TrimStart('⚙', ' ');
+                continue;
+            }
+            if (trimmed.StartsWith("Would apply ", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Applied ", StringComparison.OrdinalIgnoreCase))
+            {
+                applySummary = trimmed;
+                continue;
+            }
+            if (trimmed.StartsWith("➤ ", StringComparison.Ordinal))
+            {
+                if (currentHeader != null) sections.Add((currentHeader, currentBody));
+                currentHeader = trimmed.Substring(2).Trim();
+                currentBody = new List<string>();
+                continue;
+            }
+            if (currentHeader != null &&
+                !trimmed.StartsWith("Dry run complete", StringComparison.OrdinalIgnoreCase) &&
+                !trimmed.StartsWith("System optimization complete", StringComparison.OrdinalIgnoreCase))
+            {
+                currentBody.Add(trimmed);
+            }
+        }
+        if (currentHeader != null) sections.Add((currentHeader, currentBody));
+
+        OptSystemSummary.Text = string.IsNullOrWhiteSpace(sysLine) ? "" : $"Thông số hệ thống: {sysLine}";
+
+        var cards = new List<OptimizeCardItem>();
+        int readyCount = 0;
+        int adminCount = 0;
+
+        foreach (var (header, body) in sections)
+        {
+            var (viTitle, icon) = header switch
+            {
+                "Disk Health" => ("Sức khỏe ổ cứng", "\uEDA2"),
+                "Disk Optimization" => ("Tối ưu ổ đĩa (TRIM / Defrag)", "\uE9F5"),
+                "DNS Cache" => ("Bộ nhớ đệm DNS", "\uE774"),
+                "Network Optimization" => ("Tối ưu mạng (ARP)", "\uE839"),
+                "Startup Programs" => ("Ứng dụng khởi động", "\uE7B5"),
+                "Windows Update" => ("Cập nhật Windows", "\uE895"),
+                "System Image" => ("Tệp hệ thống (SFC)", "\uE83D"),
+                _ => (header, "\uE9D9")
+            };
+
+            string joined = string.Join("\n", body);
+            string badgeText;
+            Color bg, fg;
+            string details;
+
+            if (joined.Contains("Requires administrator privileges", StringComparison.OrdinalIgnoreCase))
+            {
+                adminCount++;
+                badgeText = "Cần quyền Admin";
+                bg = Color.FromRgb(254, 243, 199);
+                fg = Color.FromRgb(180, 83, 9);
+                details = "Bỏ qua ở quyền hiện tại. Mở lại ứng dụng bằng quyền Quản trị viên để thực thi bước này.";
+            }
+            else if (!isApplied && joined.Contains("Would ", StringComparison.OrdinalIgnoreCase))
+            {
+                readyCount++;
+                badgeText = "Sẽ thực thi";
+                bg = Color.FromRgb(224, 242, 254);
+                fg = Color.FromRgb(3, 105, 161);
+                details = TranslateOptimizeDetails(body);
+            }
+            else if (joined.Contains("Could not", StringComparison.OrdinalIgnoreCase) ||
+                     joined.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
+                     joined.Contains("Warning", StringComparison.OrdinalIgnoreCase))
+            {
+                badgeText = "Chưa kiểm tra được";
+                bg = Color.FromRgb(254, 242, 242);
+                fg = Color.FromRgb(185, 28, 28);
+                details = TranslateOptimizeDetails(body);
+            }
+            else if (header == "Disk Health" || joined.Contains("✓", StringComparison.Ordinal) ||
+                     joined.Contains("Healthy", StringComparison.OrdinalIgnoreCase) || isApplied)
+            {
+                badgeText = header == "Disk Health" ? "Ổn định" : (isApplied ? "Đã hoàn tất" : "Sẵn sàng");
+                bg = Color.FromRgb(236, 253, 245);
+                fg = Color.FromRgb(5, 150, 105);
+                details = TranslateOptimizeDetails(body);
+            }
+            else
+            {
+                badgeText = "Thông tin";
+                bg = Color.FromRgb(243, 244, 246);
+                fg = Color.FromRgb(75, 85, 99);
+                details = TranslateOptimizeDetails(body);
+            }
+
+            cards.Add(new OptimizeCardItem
+            {
+                Icon = icon,
+                Title = viTitle,
+                Details = string.IsNullOrWhiteSpace(details) ? "Không có chi tiết bổ sung." : details,
+                BadgeText = badgeText,
+                BadgeBg = new SolidColorBrush(bg),
+                BadgeFg = new SolidColorBrush(fg)
+            });
+        }
+
+        OptCardsList.ItemsSource = cards;
+
+        if (!isApplied)
+        {
+            OptFooterTitle.Text = readyCount > 0
+                ? $"Sẽ thực thi {readyCount} tác vụ tối ưu với quyền hiện tại"
+                : (string.IsNullOrWhiteSpace(applySummary) ? "Kiểm tra xem trước hoàn tất" : applySummary);
+            OptFooterSub.Text = adminCount > 0
+                ? $"{adminCount} mục khác cần quyền Quản trị viên nên sẽ được bỏ qua an toàn."
+                : "Tất cả các mục khả dụng đã sẵn sàng để thực thi.";
+        }
+    }
+
+    private static string TranslateOptimizeDetails(List<string> lines)
+    {
+        var translated = lines.Select(l =>
+        {
+            var t = l.TrimStart('○', '●', '✓', ' ');
+            if (t.Equals("Would flush DNS cache", StringComparison.OrdinalIgnoreCase))
+                return "• Sẽ làm mới bộ nhớ đệm DNS (ipconfig /flushdns).";
+            if (t.Equals("Could not check Windows Update status", StringComparison.OrdinalIgnoreCase))
+                return "Không thể truy vấn trạng thái Windows Update lúc này.";
+            if (Regex.IsMatch(t, @"^\d+\s+startup programs$", RegexOptions.IgnoreCase))
+                return $"Phát hiện {t.Split(' ')[0]} ứng dụng khởi động cùng Windows.";
+            if (t.EndsWith(" - Healthy", StringComparison.OrdinalIgnoreCase))
+                return "✓ " + t.Substring(0, t.Length - " - Healthy".Length) + " — Ổn định";
+            return l;
+        });
+        return string.Join(Environment.NewLine, translated);
+    }
+
+    // --- Dedicated Master-Detail Purge Projects (Auto-scan, Cached, Artifacts List, Inline Preview) ---
+
+    private void PurgeRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        _ = LoadPurgeProjectsAsync(forceRefresh: true);
+    }
+
+    private async void PurgePaths_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        await RunAsync("paths");
+    }
+
+    private void StopPurgeScan()
+    {
+        purgeScan.Stop();
+        purgeLoading = false;
+    }
+
+    private async Task LoadPurgeProjectsAsync(bool forceRefresh)
+    {
+        int scanId = purgeScan.Begin();
+        purgeLoading = true;
+        PurgeLoadingBar.Visibility = Visibility.Visible;
+        PurgeRefreshBtn.IsEnabled = false;
+        PurgeEmptyState.Visibility = Hidden;
+        if (forceRefresh || !purgeLoaded)
+        {
+            PurgeSummaryCount.Text = "Đang quét thư mục build trong các dự án…";
+            PurgeSummarySize.Text = "";
+        }
+        if (Current.Command == "purge-list")
+            UpdateStatus("Đang quét thư mục build trong các dự án… (có thể chuyển tab tự do)", "busy");
+
+        try
+        {
+            var process = MoleProcess.Start(MoleProcess.Bridge("purge-list"));
+            if (!purgeScan.Attach(scanId, process)) return;
+
+            string? jsonPayload = null;
+            var errors = await MoleProcess.PumpAsync(process, line =>
+            {
+                if (line.StartsWith(MoleProcess.JsonMarker, StringComparison.Ordinal))
+                    jsonPayload = line.Substring(MoleProcess.JsonMarker.Length);
+            }, () => purgeScan.IsCurrent(scanId));
+            if (!purgeScan.IsCurrent(scanId)) return;
+
+            if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(jsonPayload))
+            {
+                ParsePurgeProjectsJson(jsonPayload);
+                purgeLoaded = true;
+                if (Current.Command == "purge-list")
+                    UpdateStatus($"Đã tìm thấy {allPurgeProjects.Count} dự án có thể dọn.", "ready");
+            }
+            else
+            {
+                PurgeSummaryCount.Text = "Không thể quét danh sách dự án.";
+                PurgeSummarySize.Text = string.IsNullOrWhiteSpace(errors) ? "" : errors.Trim();
+                if (Current.Command == "purge-list")
+                    UpdateStatus("Không thể quét danh sách dự án.", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (purgeScan.IsCurrent(scanId))
+            {
+                PurgeSummaryCount.Text = "Lỗi khi quét dự án.";
+                PurgeSummarySize.Text = ex.Message;
+                if (Current.Command == "purge-list")
+                    UpdateStatus("Lỗi khi quét dự án.", "error");
+            }
+        }
+        finally
+        {
+            if (purgeScan.IsCurrent(scanId))
+            {
+                purgeScan.Complete(scanId);
+                purgeLoading = false;
+                PurgeLoadingBar.Visibility = Hidden;
+                PurgeRefreshBtn.IsEnabled = !busy;
+            }
+        }
+    }
+
+    private void ParsePurgeProjectsJson(string json)
+    {
+        var raw = new List<(string path, string displayPath, long sizeKb, string sizeText, List<ArtifactItem> artifacts)>();
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var elements = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList() : new List<JsonElement> { root };
+        long maxSizeKb = 1;
+
+        foreach (var el in elements)
+        {
+            if (el.ValueKind != JsonValueKind.Object) continue;
+            var path = GetStr(el, "path");
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            var displayPath = GetStr(el, "display_path");
+            long sizeKb = GetLong(el, "total_size_kb");
+            if (sizeKb > maxSizeKb) maxSizeKb = sizeKb;
+            var sizeText = GetStr(el, "total_size");
+
+            var arts = new List<ArtifactItem>();
+            if (el.TryGetProperty("artifacts", out var artsEl))
+            {
+                var artList = artsEl.ValueKind == JsonValueKind.Array ? artsEl.EnumerateArray().ToList() : new List<JsonElement> { artsEl };
+                foreach (var a in artList)
+                {
+                    if (a.ValueKind != JsonValueKind.Object) continue;
+                    var aPath = GetStr(a, "path");
+                    string rel = aPath.StartsWith(path, StringComparison.OrdinalIgnoreCase)
+                        ? aPath.Substring(path.Length).TrimStart('\\', '/')
+                        : aPath;
+                    if (string.IsNullOrWhiteSpace(rel)) rel = Path.GetFileName(aPath);
+                    arts.Add(new ArtifactItem
+                    {
+                        FullPath = aPath,
+                        RelativePath = rel,
+                        SizeKb = GetLong(a, "size_kb"),
+                        SizeText = GetStr(a, "size_text")
+                    });
+                }
+            }
+            raw.Add((path, string.IsNullOrWhiteSpace(displayPath) ? path : displayPath, sizeKb, sizeText, arts));
+        }
+
+        allPurgeProjects = raw.Select(r => new ProjectItem
+        {
+            Path = r.path,
+            Name = Path.GetFileName(r.path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : r.path,
+            DisplayPath = r.displayPath,
+            TotalSizeKb = r.sizeKb,
+            TotalSizeText = string.IsNullOrWhiteSpace(r.sizeText) ? FormatBytes(r.sizeKb * 1024L) : r.sizeText,
+            SizePercent = r.sizeKb > 0 ? Math.Max(4, Math.Min(100, 100d * r.sizeKb / maxSizeKb)) : 0,
+            ArtifactCount = r.artifacts.Count,
+            CountBadge = $"{r.artifacts.Count} thư mục",
+            Artifacts = r.artifacts.OrderByDescending(a => a.SizeKb).ToList()
+        }).ToList();
+
+        previewedProjectPath = null;
+        ApplyPurgeFilter();
+        UpdatePurgeDetailCard();
+    }
+
+    private void PurgeFilterChanged(object sender, EventArgs e)
+    {
+        ApplyPurgeFilter();
+    }
+
+    private void ApplyPurgeFilter()
+    {
+        if (PurgeList == null || allPurgeProjects == null) return;
+        var q = (PurgeSearch?.Text ?? "").Trim();
+        int sortIdx = PurgeSort?.SelectedIndex ?? 0;
+
+        IEnumerable<ProjectItem> filtered = allPurgeProjects;
+        if (!string.IsNullOrEmpty(q))
+        {
+            filtered = filtered.Where(p =>
+                p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                p.DisplayPath.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                p.Artifacts.Any(a => a.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        var list = (sortIdx switch
+        {
+            1 => filtered.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => filtered.OrderByDescending(p => p.ArtifactCount).ThenByDescending(p => p.TotalSizeKb),
+            _ => filtered.OrderByDescending(p => p.TotalSizeKb).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+        }).ToList();
+
+        PurgeList.ItemsSource = list;
+        PurgeEmptyState.Visibility = (list.Count == 0 && !purgeLoading) ? Visibility.Visible : Hidden;
+
+        long totalBytes = list.Sum(p => p.TotalSizeKb) * 1024L;
+        PurgeSummaryCount.Text = list.Count == allPurgeProjects.Count
+            ? $"{list.Count} dự án có thể dọn"
+            : $"Hiển thị {list.Count} / {allPurgeProjects.Count} dự án";
+        PurgeSummarySize.Text = totalBytes > 0 ? $"·  Có thể giải phóng {FormatBytes(totalBytes)}" : "";
+    }
+
+    private void PurgeSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdatePurgeDetailCard();
+    }
+
+    private void UpdatePurgeDetailCard()
+    {
+        var proj = PurgeList?.SelectedItem as ProjectItem;
+        if (proj == null)
+        {
+            PurgeDetailName.Text = "Chọn một dự án";
+            PurgeDetailPath.Text = "Nhấp vào dự án bên trái để xem các thư mục build/cache sẽ bị xóa.";
+            PurgeArtifactsList.ItemsSource = null;
+            PurgeOpenFolderBtn.IsEnabled = false;
+            PurgePreviewBtn.IsEnabled = false;
+            PurgeApplyBtn.IsEnabled = false;
+            return;
+        }
+
+        PurgeDetailName.Text = $"{proj.Name}  ({proj.TotalSizeText})";
+        PurgeDetailPath.Text = proj.Path;
+        PurgeArtifactsList.ItemsSource = proj.Artifacts;
+        PurgeOpenFolderBtn.IsEnabled = Directory.Exists(proj.Path);
+        PurgePreviewBtn.IsEnabled = !busy;
+        PurgeApplyBtn.IsEnabled = !busy && previewedProjectPath == proj.Path;
+
+        if (previewedProjectPath != proj.Path && !busy)
+        {
+            PurgePreviewLog.Text = $"Nhấn 'Bước 1 · Xem trước' để kiểm tra chi tiết trước khi xóa {proj.ArtifactCount} thư mục build của {proj.Name}.";
+        }
+    }
+
+    private void PurgeOpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (PurgeList.SelectedItem is ProjectItem proj && Directory.Exists(proj.Path))
+            OpenInExplorer(proj.Path, selectItem: false);
+    }
+
+    private async void PurgePreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (PurgeList.SelectedItem is not ProjectItem proj) return;
+        await RunInlinePurgeTaskAsync("purge-preview", proj);
+    }
+
+    private async void PurgeApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (PurgeList.SelectedItem is not ProjectItem proj) return;
+        if (!Confirm($"Xóa vĩnh viễn {proj.ArtifactCount} thư mục build ({proj.TotalSizeText}) trong dự án '{proj.Name}'?")) return;
+        await RunInlinePurgeTaskAsync("purge-apply", proj);
+    }
+
+    private async Task RunInlinePurgeTaskAsync(string command, ProjectItem proj)
+    {
+        if (busy) return;
+        busy = true;
+        stopped = false;
+        bool isApply = command == "purge-apply";
+        currentTaskCancellable = !isApply;
+
+        if (isApply) Menu.IsEnabled = false;
+        PurgeRefreshBtn.IsEnabled = false;
+        PurgePathsBtn.IsEnabled = false;
+        PurgePreviewBtn.IsEnabled = false;
+        PurgeApplyBtn.IsEnabled = false;
+        PurgeList.IsEnabled = !isApply;
+        BusyBar.Visibility = Visibility.Visible;
+
+        PurgePreviewLog.Text = (isApply ? $"Đang xóa thư mục build của {proj.Name}…" : $"Đang xem trước dọn dự án {proj.Name}…") + Environment.NewLine;
+        UpdateStatus(isApply ? $"Đang dọn dự án {proj.Name}…" : $"Đang xem trước {proj.Name}…", "busy");
+
+        try
+        {
+            using var process = MoleProcess.Start(MoleProcess.Bridge(command, proj.Path));
+            activeProcess = process;
+
+            var errors = await MoleProcess.PumpAsync(process, line =>
+            {
+                PurgePreviewLog.AppendText(MoleProcess.StripAnsi(line) + Environment.NewLine);
+                PurgePreviewLog.ScrollToEnd();
+            });
+            if (!string.IsNullOrWhiteSpace(errors))
+            {
+                PurgePreviewLog.AppendText(errors + Environment.NewLine);
+                PurgePreviewLog.ScrollToEnd();
+            }
+
+            bool ok = !stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
+            if (!isApply && ok)
+            {
+                previewedProjectPath = proj.Path;
+                UpdateStatus($"Đã xem trước '{proj.Name}'. Bạn có thể bấm Bước 2 · Xóa thư mục build.", "success");
+            }
+            else if (isApply && ok)
+            {
+                previewedProjectPath = null;
+                allPurgeProjects.RemoveAll(p => p.Path == proj.Path);
+                ApplyPurgeFilter();
+                RefreshDiskInfo();
+                PurgePreviewLog.AppendText(Environment.NewLine + $"✓ Đã dọn sạch thư mục build của '{proj.Name}'.");
+                UpdateStatus($"Đã dọn dự án '{proj.Name}' thành công.", "success");
+            }
+            else
+            {
+                UpdateStatus("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            PurgePreviewLog.AppendText(ex.Message + Environment.NewLine);
+            UpdateStatus("Không thể hoàn tất thao tác.", "error");
+        }
+        finally
+        {
+            activeProcess = null;
+            busy = false;
+            currentTaskCancellable = false;
+            BusyBar.Visibility = Visibility.Hidden;
+            Menu.IsEnabled = true;
+            PurgeList.IsEnabled = true;
+            PurgeRefreshBtn.IsEnabled = !purgeLoading;
+            PurgePathsBtn.IsEnabled = true;
+            UpdatePurgeDetailCard();
+        }
+    }
+
+    // --- Dedicated Disk Space Analyzer (Quick Targets, Drill-down, Non-blocking) ---
+
+    private void PopulateAnalyzeQuickTargets()
+    {
+        var items = new List<QuickTargetItem>();
+        try
+        {
+            foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable).Take(6))
+            {
+                items.Add(new QuickTargetItem { Label = $"Ổ {d.Name.TrimEnd('\\')}", TargetPath = d.RootDirectory.FullName });
+            }
+        }
+        catch { }
+
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var folders = new (string Label, string Path)[]
+        {
+            ("Downloads", Path.Combine(profile, "Downloads")),
+            ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
+            ("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
+            ("AppData", Path.Combine(profile, "AppData"))
+        };
+        foreach (var (label, path) in folders)
+        {
+            if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                items.Add(new QuickTargetItem { Label = label, TargetPath = path });
+        }
+        AnalyzeQuickTargets.ItemsSource = items;
+    }
+
+    private void AnalyzeQuickTarget_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string path && Directory.Exists(path))
+            _ = StartAnalyzeAsync(path, pushHistory: true);
+    }
+
+    private void AnalyzeBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFolderDialog { Title = "Chọn thư mục hoặc ổ đĩa cần phân tích" };
+        if (picker.ShowDialog(this) == true && Directory.Exists(picker.FolderName))
+            _ = StartAnalyzeAsync(picker.FolderName, pushHistory: true);
+    }
+
+    private void AnalyzeBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (analyzeHistory.Count == 0) return;
+        var prev = analyzeHistory.Pop();
+        _ = StartAnalyzeAsync(prev, pushHistory: false);
+    }
+
+    private void AnalyzeUp_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(analyzedRootPath)) return;
+        var parent = Directory.GetParent(analyzedRootPath.TrimEnd('\\', '/'));
+        if (parent != null && parent.Exists)
+            _ = StartAnalyzeAsync(parent.FullName, pushHistory: true);
+    }
+
+    private void AnalyzeCancel_Click(object sender, RoutedEventArgs e)
+    {
+        StopAnalyzeScan();
+        AnalyzeMetaText.Text = "Đã hủy quét.";
+        if (Current.Command == "analyze") UpdateStatus("Đã hủy phân tích dung lượng.", "info");
+    }
+
+    private void StopAnalyzeScan()
+    {
+        analyzeScan.Stop();
+        analyzeLoading = false;
+        if (AnalyzeLoadingBar != null) AnalyzeLoadingBar.Visibility = Hidden;
+        if (AnalyzeCancelBtn != null) AnalyzeCancelBtn.Visibility = Hidden;
+    }
+
+    private async Task StartAnalyzeAsync(string folder, bool pushHistory)
+    {
+        if (pushHistory && !string.IsNullOrWhiteSpace(analyzedRootPath) &&
+            !string.Equals(analyzedRootPath, folder, StringComparison.OrdinalIgnoreCase))
+        {
+            analyzeHistory.Push(analyzedRootPath);
+        }
+
+        StopAnalyzeScan();
+        int scanId = analyzeScan.Begin();
+        analyzeLoading = true;
+        AnalyzeLoadingBar.Visibility = Visibility.Visible;
+        AnalyzeCancelBtn.Visibility = Visibility.Visible;
+        AnalyzeEmptyState.Visibility = Hidden;
+        AnalyzePathText.Text = folder;
+        AnalyzeMetaText.Text = "Đang quét dung lượng thư mục… (có thể chuyển tab tự do)";
+        AnalyzeBackBtn.IsEnabled = analyzeHistory.Count > 0;
+        AnalyzeUpBtn.IsEnabled = Directory.GetParent(folder.TrimEnd('\\', '/')) != null;
+        AnalyzeOpenBtn.IsEnabled = Directory.Exists(folder);
+        if (Current.Command == "analyze")
+            UpdateStatus($"Đang phân tích {folder}… (có thể chuyển tab tự do)", "busy");
+
+        try
+        {
+            var analyzeExe = MoleProcess.FindNativeTool("analyze.exe");
+            bool directExe = analyzeExe != null;
+            ProcessStartInfo start;
+            if (directExe)
+            {
+                start = MoleProcess.Native(analyzeExe!, "--json");
+                start.Environment["MO_ANALYZE_PATH"] = folder;
+            }
+            else
+            {
+                start = MoleProcess.Bridge("analyze", folder);
+            }
+
+            var process = MoleProcess.Start(start, "Không thể khởi chạy công cụ phân tích.");
+            if (!analyzeScan.Attach(scanId, process)) return;
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            var stdout = await stdoutTask;
+            var errors = await stderrTask;
+            if (!analyzeScan.IsCurrent(scanId)) return;
+
+            string? jsonPayload = null;
+            if (directExe)
+            {
+                jsonPayload = stdout.Trim();
+            }
+            else
+            {
+                foreach (var l in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (l.StartsWith(MoleProcess.JsonMarker, StringComparison.Ordinal))
+                        jsonPayload = l.Substring(MoleProcess.JsonMarker.Length);
+                }
+            }
+
+            if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(jsonPayload) && jsonPayload.StartsWith("{", StringComparison.Ordinal))
+            {
+                LoadAnalyzeResult(jsonPayload);
+                if (Current.Command == "analyze")
+                    UpdateStatus($"Đã phân tích xong: {analyzedRootPath}", "ready");
+            }
+            else
+            {
+                AnalyzeMetaText.Text = string.IsNullOrWhiteSpace(errors) ? "Không đọc được kết quả phân tích." : errors.Trim();
+                if (Current.Command == "analyze")
+                    UpdateStatus("Phân tích dung lượng chưa hoàn tất.", "error");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (analyzeScan.IsCurrent(scanId))
+            {
+                AnalyzeMetaText.Text = ex.Message;
+                if (Current.Command == "analyze")
+                    UpdateStatus("Lỗi khi phân tích dung lượng.", "error");
+            }
+        }
+        finally
+        {
+            if (analyzeScan.IsCurrent(scanId))
+            {
+                analyzeScan.Complete(scanId);
+                analyzeLoading = false;
+                AnalyzeLoadingBar.Visibility = Hidden;
+                AnalyzeCancelBtn.Visibility = Hidden;
+            }
+        }
+    }
 
     private void AnalyzeSwitchTab(object sender, RoutedEventArgs e)
     {
@@ -464,23 +1635,49 @@ public partial class MainWindow : Window
         }
     }
 
+    private void AnalyzeFilterChanged(object sender, TextChangedEventArgs e)
+    {
+        RefreshAnalyzeGrid();
+    }
+
     private void RefreshAnalyzeGrid()
     {
-        AnalyzeGrid.ItemsSource = analyzeMode == "large" ? analyzeLargeFiles : analyzeEntries;
+        var source = analyzeMode == "large" ? analyzeLargeFiles : analyzeEntries;
+        var q = (AnalyzeSearch?.Text ?? "").Trim();
+        var filtered = string.IsNullOrEmpty(q)
+            ? source
+            : source.Where(r => r.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        AnalyzeGrid.ItemsSource = filtered;
+        AnalyzeTabEntries.Content = $"Thư mục & Tệp ({analyzeEntries.Count})";
+        AnalyzeTabLarge.Content = $"Tệp lớn nhất ({analyzeLargeFiles.Count})";
         AnalyzeTabEntries.FontWeight = analyzeMode == "entries" ? FontWeights.Bold : FontWeights.Normal;
         AnalyzeTabLarge.FontWeight = analyzeMode == "large" ? FontWeights.Bold : FontWeights.Normal;
+        AnalyzeEmptyState.Visibility = (string.IsNullOrEmpty(analyzedRootPath) && !analyzeLoading) ? Visibility.Visible : Hidden;
     }
 
     private void AnalyzeOpenExplorer_Click(object sender, RoutedEventArgs e)
     {
+        if (AnalyzeGrid.SelectedItem is AnalyzeRow row && !string.IsNullOrWhiteSpace(row.FullPath))
+        {
+            OpenInExplorer(row.FullPath, selectItem: !row.IsDir);
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(analyzedRootPath) && Directory.Exists(analyzedRootPath))
             OpenInExplorer(analyzedRootPath, selectItem: false);
     }
 
     private void AnalyzeGrid_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (AnalyzeGrid.SelectedItem is AnalyzeRow row && !string.IsNullOrWhiteSpace(row.FullPath))
-            OpenInExplorer(row.FullPath, selectItem: !row.IsDir);
+        if (AnalyzeGrid.SelectedItem is not AnalyzeRow row || string.IsNullOrWhiteSpace(row.FullPath)) return;
+        if (row.IsDir && Directory.Exists(row.FullPath))
+        {
+            _ = StartAnalyzeAsync(row.FullPath, pushHistory: true);
+        }
+        else
+        {
+            OpenInExplorer(row.FullPath, selectItem: true);
+        }
     }
 
     private static void OpenInExplorer(string path, bool selectItem)
@@ -519,7 +1716,6 @@ public partial class MainWindow : Window
         bool jsonTask = command is "analyze" or "uninstall-list" or "purge-list";
 
         Menu.IsEnabled = Clean.IsEnabled = Extra.IsEnabled = Scan.IsEnabled = false;
-        PickerPreviewBtn.IsEnabled = PickerApplyBtn.IsEnabled = false;
         BusyBar.Visibility = Visibility.Visible;
         CancelBtn.Visibility = currentTaskCancellable ? Visibility.Visible : Hidden;
         CancelBtn.Content = live ? "Dừng theo dõi" : "Hủy";
@@ -544,52 +1740,24 @@ public partial class MainWindow : Window
 
         try
         {
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "mole.ps1"))) root = root.Parent;
-            if (root == null) throw new IOException("Không tìm thấy thư mục mã nguồn (mole.ps1).");
-
-            var start = new ProcessStartInfo
-            {
-                FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                WorkingDirectory = root.FullName,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-            foreach (var arg in new[] { "-NoProfile", "-STA", "-NonInteractive", "-File",
-                Path.Combine(root.FullName, "desktop", "tools.ps1"), command })
-            {
-                start.ArgumentList.Add(arg);
-            }
-            if (target != null) start.ArgumentList.Add(target);
-
-            using var process = Process.Start(start) ?? throw new IOException("Không thể mở PowerShell.");
+            using var process = MoleProcess.Start(MoleProcess.Bridge(command, target));
             activeProcess = process;
 
-            var stderr = process.StandardError.ReadToEndAsync();
-            string? line;
-            while ((line = await process.StandardOutput.ReadLineAsync()) != null)
+            var errors = await MoleProcess.PumpAsync(process, line =>
             {
-                if (live && line.StartsWith("===STATUS===", StringComparison.Ordinal))
+                if (live && line.StartsWith(MoleProcess.StatusMarker, StringComparison.Ordinal))
                 {
-                    RenderStatusSnapshot(line.Substring("===STATUS===".Length));
-                    continue;
+                    RenderStatusSnapshot(line.Substring(MoleProcess.StatusMarker.Length));
+                    return;
                 }
-                if (jsonTask && line.StartsWith("===JSON===", StringComparison.Ordinal))
+                if (jsonTask && line.StartsWith(MoleProcess.JsonMarker, StringComparison.Ordinal))
                 {
-                    jsonPayload = line.Substring("===JSON===".Length);
-                    continue;
+                    jsonPayload = line.Substring(MoleProcess.JsonMarker.Length);
+                    return;
                 }
-                var cleanLine = Regex.Replace(line, @"\x1b\[[0-?]*[ -/]*[@-~]", "");
-                Log.AppendText(cleanLine + Environment.NewLine);
+                Log.AppendText(MoleProcess.StripAnsi(line) + Environment.NewLine);
                 if (!live) Log.ScrollToEnd();
-            }
-
-            await process.WaitForExitAsync();
-            var errors = await stderr;
+            });
             if (!string.IsNullOrWhiteSpace(errors)) Log.AppendText(errors);
 
             bool ok = !stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
@@ -625,36 +1793,6 @@ public partial class MainWindow : Window
                     ok ? "Dung lượng ổ đĩa đã được làm mới. Xem chi tiết các mục đã xử lý trong nhật ký." : "Một số mục gặp lỗi. Xem chi tiết bên dưới.",
                     isError: !ok);
             }
-            else if (command == "uninstall-list" && ok && jsonPayload != null)
-            {
-                LoadUninstallList(jsonPayload);
-                showingLogOverlay = false;
-                ShowActiveToolView();
-            }
-            else if (command == "purge-list" && ok && jsonPayload != null)
-            {
-                LoadPurgeList(jsonPayload);
-                showingLogOverlay = false;
-                ShowActiveToolView();
-            }
-            else if (command is "uninstall-preview" or "purge-preview")
-            {
-                if (ok && target != null)
-                {
-                    previewedTargetId = target;
-                    ShowSummary("Đã xem trước mục đã chọn",
-                        "Kiểm tra chi tiết trong nhật ký bên dưới, sau đó bấm 'Quay lại giao diện chính' để thực thi.",
-                        isError: false);
-                }
-            }
-            else if (command is "uninstall-apply" or "purge-apply")
-            {
-                previewedTargetId = null;
-                RefreshDiskInfo();
-                ShowSummary(ok ? "Đã thực thi xong" : "Chưa hoàn tất",
-                    ok ? "Thao tác đã hoàn tất và ghi vào nhật ký hệ thống." : "Kiểm tra chi tiết lỗi trong nhật ký bên dưới.",
-                    isError: !ok);
-            }
             else if (command == "analyze" && ok && jsonPayload != null)
             {
                 LoadAnalyzeResult(jsonPayload);
@@ -681,7 +1819,6 @@ public partial class MainWindow : Window
             CancelBtn.Visibility = Hidden;
             Menu.IsEnabled = Scan.IsEnabled = Extra.IsEnabled = true;
             if (Current.Command == "about") Clean.IsEnabled = true;
-            UpdatePickerSelectionBar();
         }
     }
 
@@ -704,65 +1841,6 @@ public partial class MainWindow : Window
 
     // --- JSON Parsers for Native Views ---
 
-    private void LoadUninstallList(string json)
-    {
-        var list = new List<PickerItem>();
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        var elements = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList() : new List<JsonElement> { root };
-        foreach (var el in elements)
-        {
-            if (el.ValueKind != JsonValueKind.Object) continue;
-            var id = GetStr(el, "id");
-            if (string.IsNullOrWhiteSpace(id)) continue;
-            var pub = GetStr(el, "publisher");
-            var ver = GetStr(el, "version");
-            var subtitle = string.IsNullOrWhiteSpace(pub) ? (string.IsNullOrWhiteSpace(ver) ? "—" : $"v{ver}")
-                         : (string.IsNullOrWhiteSpace(ver) ? pub : $"{pub} · v{ver}");
-            list.Add(new PickerItem
-            {
-                Id = id,
-                Name = GetStr(el, "name"),
-                Subtitle = subtitle,
-                SizeKb = GetLong(el, "size_kb"),
-                SizeText = GetStr(el, "size_text"),
-                Meta = GetStr(el, "method")
-            });
-        }
-        allPickerItems = list;
-        previewedTargetId = null;
-        PickerFilterChanged(this, EventArgs.Empty);
-        UpdatePickerSelectionBar();
-    }
-
-    private void LoadPurgeList(string json)
-    {
-        var list = new List<PickerItem>();
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        var elements = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList() : new List<JsonElement> { root };
-        foreach (var el in elements)
-        {
-            if (el.ValueKind != JsonValueKind.Object) continue;
-            var path = GetStr(el, "path");
-            if (string.IsNullOrWhiteSpace(path)) continue;
-            var count = GetLong(el, "artifact_count");
-            list.Add(new PickerItem
-            {
-                Id = path,
-                Name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } n ? n : path,
-                Subtitle = $"{count} thư mục build/cache",
-                SizeKb = GetLong(el, "total_size_kb"),
-                SizeText = GetStr(el, "total_size"),
-                Meta = GetStr(el, "display_path")
-            });
-        }
-        allPickerItems = list;
-        previewedTargetId = null;
-        PickerFilterChanged(this, EventArgs.Empty);
-        UpdatePickerSelectionBar();
-    }
-
     private void LoadAnalyzeResult(string json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -771,9 +1849,24 @@ public partial class MainWindow : Window
         long totalSize = GetLong(root, "total_size");
         string scanStatus = GetStr(root, "scan_status");
 
+        string statusVi = scanStatus switch
+        {
+            "complete" => "Hoàn tất",
+            "partial" => "Quét một phần (một số mục bị hạn chế quyền)",
+            _ => scanStatus
+        };
+
         AnalyzePathText.Text = analyzedRootPath;
-        AnalyzeMetaText.Text = $"Tổng dung lượng: {FormatBytes(totalSize)}  ·  Trạng thái quét: {scanStatus}";
+        AnalyzeMetaText.Text = $"Tổng dung lượng: {FormatBytes(totalSize)}  ·  {statusVi}";
+        AnalyzeBackBtn.IsEnabled = analyzeHistory.Count > 0;
+        AnalyzeUpBtn.IsEnabled = !string.IsNullOrWhiteSpace(analyzedRootPath) && Directory.GetParent(analyzedRootPath.TrimEnd('\\', '/')) != null;
         AnalyzeOpenBtn.IsEnabled = !string.IsNullOrWhiteSpace(analyzedRootPath) && Directory.Exists(analyzedRootPath);
+
+        var dirBrush = new SolidColorBrush(Color.FromRgb(217, 119, 6));
+        var fileBrush = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+        var barNormal = new SolidColorBrush(Color.FromRgb(15, 118, 110));
+        var barHeavy = new SolidColorBrush(Color.FromRgb(217, 119, 6));
+        var barCritical = new SolidColorBrush(Color.FromRgb(220, 38, 38));
 
         analyzeEntries = new List<AnalyzeRow>();
         if (root.TryGetProperty("entries", out var entriesEl) && entriesEl.ValueKind == JsonValueKind.Array)
@@ -782,16 +1875,21 @@ public partial class MainWindow : Window
             {
                 long sz = GetLong(e, "size");
                 bool isDir = e.TryGetProperty("is_dir", out var d) && d.ValueKind == JsonValueKind.True;
+                bool cleanable = e.TryGetProperty("cleanable", out var c) && c.ValueKind == JsonValueKind.True;
                 double pct = totalSize > 0 ? Math.Min(100, Math.Max(0, 100d * sz / totalSize)) : 0;
                 analyzeEntries.Add(new AnalyzeRow
                 {
                     TypeIcon = isDir ? "\uE8B7" : "\uE8A5",
+                    IconBrush = isDir ? dirBrush : fileBrush,
+                    BarBrush = pct >= 50 ? barCritical : pct >= 25 ? barHeavy : barNormal,
+                    CleanableVisibility = cleanable ? Visibility.Visible : Hidden,
                     Name = GetStr(e, "name"),
                     FullPath = GetStr(e, "path"),
                     IsDir = isDir,
                     Size = sz,
                     SizeText = FormatBytes(sz),
-                    Percent = pct
+                    Percent = pct,
+                    PercentText = $"{pct:N1}%"
                 });
             }
         }
@@ -806,17 +1904,22 @@ public partial class MainWindow : Window
                 analyzeLargeFiles.Add(new AnalyzeRow
                 {
                     TypeIcon = "\uE8A5",
+                    IconBrush = fileBrush,
+                    BarBrush = pct >= 50 ? barCritical : pct >= 25 ? barHeavy : barNormal,
+                    CleanableVisibility = Hidden,
                     Name = GetStr(f, "path"),
                     FullPath = GetStr(f, "path"),
                     IsDir = false,
                     Size = sz,
                     SizeText = FormatBytes(sz),
-                    Percent = pct
+                    Percent = pct,
+                    PercentText = $"{pct:N1}%"
                 });
             }
         }
 
         analyzeMode = "entries";
+        AnalyzeSearch.Text = "";
         RefreshAnalyzeGrid();
     }
 
@@ -862,8 +1965,7 @@ public partial class MainWindow : Window
 
     private void StartStatusMonitor()
     {
-        StopStatusMonitor();
-        int runId = Interlocked.Increment(ref statusRunId);
+        int runId = statusScan.Begin();
         SetStatusLiveUi(running: true, paused: false);
         UpdateStatus("Đang theo dõi hệ thống theo thời gian thực… (có thể chuyển tab tự do)", "ready");
         _ = RunStatusLoopAsync(runId);
@@ -871,93 +1973,36 @@ public partial class MainWindow : Window
 
     private void StopStatusMonitor()
     {
-        Interlocked.Increment(ref statusRunId);
-        var proc = statusProcess;
-        statusProcess = null;
-        if (proc != null)
-        {
-            try
-            {
-                if (!proc.HasExited) proc.Kill(entireProcessTree: true);
-            }
-            catch { }
-            try { proc.Dispose(); } catch { }
-        }
+        statusScan.Stop();
     }
 
     private async Task RunStatusLoopAsync(int runId)
     {
         try
         {
-            var root = new DirectoryInfo(AppContext.BaseDirectory);
-            while (root != null && !File.Exists(Path.Combine(root.FullName, "mole.ps1"))) root = root.Parent;
-            if (root == null) return;
+            var statusExe = MoleProcess.FindNativeTool("status.exe");
+            var start = statusExe != null
+                ? MoleProcess.Native(statusExe, "--watch", "--interval=2s")
+                : MoleProcess.Bridge("status", sta: false);
 
-            var statusExe = Path.Combine(root.FullName, "bin", "status.exe");
-            ProcessStartInfo start;
-            bool directExe = File.Exists(statusExe);
-            if (directExe)
-            {
-                start = new ProcessStartInfo
-                {
-                    FileName = statusExe,
-                    WorkingDirectory = root.FullName,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8
-                };
-                start.ArgumentList.Add("--watch");
-                start.ArgumentList.Add("--interval=2s");
-            }
-            else
-            {
-                start = new ProcessStartInfo
-                {
-                    FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                    WorkingDirectory = root.FullName,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8
-                };
-                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File",
-                    Path.Combine(root.FullName, "desktop", "tools.ps1"), "status" })
-                {
-                    start.ArgumentList.Add(arg);
-                }
-            }
+            var process = MoleProcess.Start(start);
+            if (!statusScan.Attach(runId, process)) return;
 
-            var process = Process.Start(start);
-            if (process == null) return;
-            if (runId != statusRunId)
+            // PumpAsync also drains stderr; an undrained stderr pipe could stall the monitor.
+            await MoleProcess.PumpAsync(process, line =>
             {
-                try { process.Kill(entireProcessTree: true); process.Dispose(); } catch { }
-                return;
-            }
-            statusProcess = process;
-
-            string? line;
-            while (runId == statusRunId && (line = await process.StandardOutput.ReadLineAsync()) != null)
-            {
-                if (runId != statusRunId) break;
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                var json = line.StartsWith("===STATUS===", StringComparison.Ordinal)
-                    ? line.Substring("===STATUS===".Length)
+                if (!statusScan.IsCurrent(runId) || string.IsNullOrWhiteSpace(line)) return;
+                var json = line.StartsWith(MoleProcess.StatusMarker, StringComparison.Ordinal)
+                    ? line.Substring(MoleProcess.StatusMarker.Length)
                     : line.Trim();
                 if (json.StartsWith("{", StringComparison.Ordinal))
-                {
                     RenderStatusSnapshot(json);
-                }
-            }
+            }, () => statusScan.IsCurrent(runId));
+            statusScan.Complete(runId);
         }
         catch
         {
-            if (runId == statusRunId && Current.Command == "status")
+            if (statusScan.IsCurrent(runId) && Current.Command == "status")
             {
                 SetStatusLiveUi(running: false, paused: false);
                 UpdateStatus("Không thể kết nối công cụ theo dõi hệ thống.", "error");
@@ -1186,6 +2231,10 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         StopStatusMonitor();
+        StopUninstallListLoad();
+        StopOptimizeScan();
+        StopPurgeScan();
+        StopAnalyzeScan();
         if (!busy) return;
         if (currentTaskCancellable && activeProcess != null)
         {
