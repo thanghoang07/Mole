@@ -83,3 +83,7 @@ Kết quả gồm `schema_version`, `command`, `dry_run`, `status`, `summary`, `
 Purge JSON yêu cầu chế độ xem trước. `summary.scan_issues` liệt kê những vị trí chưa quét đầy đủ do giới hạn thời gian, độ sâu, quyền đọc hoặc thông tin tiến trình. Bạn có thể thêm trực tiếp thư mục sâu vào danh sách đường dẫn quét. Optimize JSON chạy theo quyền hiện tại và chỉ thêm SFC khi có quyền quản trị cùng cờ `--IncludeSfc`.
 
 GUI đọc trạng thái có cấu trúc cho clean, optimize và thao tác dự án. Danh sách ứng dụng dùng cache của CLI khi hợp lệ, nút làm mới quét lại, và bước thực thi gỡ ứng dụng luôn lấy danh sách mới.
+
+Bridge `desktop/tools.ps1` đặt `MOLE_JSON_STREAM=1`, nên các lệnh chạy ở chế độ JSON in từng dòng nhật ký ngay khi chạy, rồi in dòng `===RESULT===` ở cuối. Gọi `--json` trực tiếp từ dòng lệnh thì stdout vẫn chỉ có JSON. Sau bước 2 của tab Dọn tệp, GUI so từng nhóm đã chọn với kết quả lần chạy thật (`summary.groups` của lần chạy thật) và liệt kê lý do các mục bị giữ lại (`summary.retained`).
+
+Workflow `.github/workflows/fork.yml` chạy test desktop, build Release và toàn bộ test CLI trên Windows PowerShell 5.1 mỗi khi push lên `my-gui`, vì CI của upstream chỉ chạy trên nhánh `windows`.

@@ -36,6 +36,8 @@ public sealed class OverviewViewModel : PageViewModel
         ShowLogCommand = Command(() => Host.ToggleLog());
         GroupsView = CollectionViewSource.GetDefaultView(Groups);
         GroupsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(CleanGroup.Section)));
+        ResultsView = CollectionViewSource.GetDefaultView(Results);
+        ResultsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(CleanResultRow.Section)));
         ProtectCommand = Command(() => _ = Host.RunLoggedAsync(ToolCommand.Protect), () => !Gate.IsBusy);
         RefreshDiskCommand = Command(() =>
         {
@@ -58,6 +60,24 @@ public sealed class OverviewViewModel : PageViewModel
     public bool HasGroups => Groups.Count > 0;
     public bool HasSelection => Groups.Any(g => g.IsSelected);
     public IReadOnlyList<string> SelectedIds => Groups.Where(g => g.IsSelected).Select(g => g.Id).ToList();
+
+    /// <summary>The last step 2's outcome per chosen group; cleared by the next preview.</summary>
+    public ObservableCollection<CleanResultRow> Results { get; } = new();
+    public ICollectionView ResultsView { get; }
+    public bool HasResults => Results.Count > 0;
+    private string retainedText = "";
+    public string RetainedText { get => retainedText; private set => Set(ref retainedText, value); }
+    public string ResultsTitle => $"Kết quả lần dọn gần nhất · {Results.Count(r => !r.Kept)}/{Results.Count} nhóm đã xử lý";
+
+    public void SetCleanResults(IEnumerable<CleanResultRow> rows, IEnumerable<(string Reason, long Count)> retained)
+    {
+        Results.Clear();
+        foreach (var row in rows) Results.Add(row);
+        RetainedText = string.Join(Environment.NewLine,
+            retained.Select(r => $"• {CliOutcome.DescribeRetained(r.Reason)}: {r.Count} lần"));
+        Raise(nameof(HasResults));
+        Raise(nameof(ResultsTitle));
+    }
 
     public string SelectionText
     {
@@ -93,6 +113,7 @@ public sealed class OverviewViewModel : PageViewModel
     {
         foreach (var old in Groups) old.PropertyChanged -= OnGroupChanged;
         Groups.Clear();
+        if (ok != null) SetCleanResults(Array.Empty<CleanResultRow>(), Array.Empty<(string, long)>());
         if (ok == true && groups != null)
             foreach (var group in groups)
             {

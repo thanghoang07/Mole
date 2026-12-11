@@ -1,0 +1,76 @@
+# Fork CI for the my-gui branch: the upstream Check and Validation workflows
+# run only on `windows`, so nothing checked this branch or its desktop app.
+name: Fork (my-gui)
+
+on:
+  push:
+    branches: [my-gui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop app
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: |
+          dotnet test desktop/tests/DonDia.Tests.csproj --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      - name: Build Release
+        run: |
+          dotnet build desktop/DonDia.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+  cli:
+    # The GUI drives the CLI through desktop/tools.ps1, so the CLI suite runs
+    # here on Windows PowerShell 5.1, the host Mole targets.
+    name: CLI tests (Windows PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Pester
+        run: |
+          $ErrorActionPreference = "Stop"
+          Install-Module -Name Pester -RequiredVersion '6.2.0' -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -MinimumVersion '5.0.0'
+          Write-Host "Pester $((Get-Module Pester).Version) ready"
+
+      - name: Run PowerShell and Go tests
+        run: |
+          & ./scripts/test.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test review gates
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python tests/review_gates_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

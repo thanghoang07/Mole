@@ -170,6 +170,7 @@ function Invoke-MoleOwnerCacheCleanup {
             Write-Success "$Description $($script:Colors.Green)($(Format-ByteSize -Bytes $removedBytes))$($script:Colors.NC)"
         }
         else { Write-Success $Description }
+        Register-MoleCleanGroup -Label $Description -Bytes $removedBytes -Owner
         Set-SectionActivity
     }
     else {
@@ -360,6 +361,7 @@ function Clear-UvCache {
     Write-MoleOperation -Action 'OWNER' -Path $path -Detail 'uv cache prune'
     $script:OwnerCleanups++
     Write-Success 'uv cache'
+    Register-MoleCleanGroup -Label 'uv cache' -Owner
     Set-SectionActivity
 }
 

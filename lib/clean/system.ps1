@@ -291,6 +291,7 @@ function Clear-DeliveryOptimizationFiles {
     $script:FilesCleaned += $removed.Count
     $script:TotalItems++
     Write-Success "$description $($script:Colors.Green)($(Format-ByteSize -Bytes $freed))$($script:Colors.NC)"
+    Register-MoleCleanGroup -Label $description -Bytes $freed -Items $removed.Count -Owner
     Set-SectionActivity
 }
 

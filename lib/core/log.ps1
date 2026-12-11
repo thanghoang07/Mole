@@ -55,7 +55,10 @@ function Invoke-MoleJsonCommand {
     $messages = New-Object 'System.Collections.Generic.List[string]'
     try {
         & $Action 6>&1 3>&1 | ForEach-Object {
-            $messages.Add([regex]::Replace([string]$_, '\x1b\[[0-?]*[ -/]*[@-~]', ''))
+            $text = [regex]::Replace([string]$_, '\x1b\[[0-?]*[ -/]*[@-~]', '')
+            $messages.Add($text)
+            # A caller that reads the console as it runs (the desktop bridge) gets each line now.
+            if ($env:MOLE_JSON_STREAM -eq '1') { [Console]::Out.WriteLine($text) }
         }
     }
     catch {

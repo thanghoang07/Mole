@@ -54,6 +54,9 @@ public sealed class CleanGroup : ObservableObject
     public bool IsSelected { get => isSelected; set => Set(ref isSelected, value); }
 }
 
+/// <summary>One chosen clean group after step 2: what happened to it.</summary>
+public sealed record CleanResultRow(string Section, string Label, string Text, bool Kept);
+
 public sealed class ArtifactItem
 {
     public required string FullPath { get; init; }

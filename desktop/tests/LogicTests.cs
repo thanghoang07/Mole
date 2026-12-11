@@ -387,6 +387,44 @@ public class StructuredOutcomeTests
     }
 
     [Fact]
+    public void ReconcilesEachChosenGroupWithTheRealRun()
+    {
+        var chosen = new[]
+        {
+            new CleanGroup("A > full", "A", "full", 1000, 1, false),
+            new CleanGroup("A > part", "A", "part", 1000, 2, false),
+            new CleanGroup("A > gone", "A", "gone", 1000, 1, false),
+            new CleanGroup("B > npm", "B", "npm", 0, 0, true),
+            new CleanGroup("B > pip", "B", "pip", 0, 0, true),
+        };
+        var actual = new[]
+        {
+            new CleanGroup("A > full", "A", "full", 1000, 1, false),
+            new CleanGroup("A > part", "A", "part", 400, 1, false),
+            new CleanGroup("B > npm", "B", "npm", 2048, 0, true),
+        };
+        var rows = CliOutcome.ReconcileClean(chosen, actual);
+        Assert.Equal(new[] { false, false, true, false, true }, rows.Select(r => r.Kept));
+        Assert.Equal("Đã xóa 1000 B", rows[0].Text);
+        Assert.Contains("dự kiến", rows[1].Text);
+        Assert.StartsWith("Giữ lại", rows[2].Text);
+        Assert.Equal("Đã dọn 2 KiB", rows[3].Text);
+        Assert.StartsWith("Không chạy", rows[4].Text);
+    }
+
+    [Fact]
+    public void ReadsRetainedReasonsWithoutTheUsersOwnChoice()
+    {
+        var line = "===RESULT==={\"schema_version\":1,\"summary\":{\"retained\":{\"not selected\":9,\"path identity unavailable\":2,\"owner or safety check refused\":5}}}";
+        var rows = CliOutcome.Retained(line);
+        Assert.Equal(new[] { ("owner or safety check refused", 5L), ("path identity unavailable", 2L) }, rows);
+        Assert.Equal("Ứng dụng sở hữu đang chạy hoặc chưa kiểm tra được", CliOutcome.DescribeRetained(rows[0].Reason));
+        Assert.Equal("Bị từ chối: tree too large", CliOutcome.DescribeRetained("refused: tree too large"));
+        Assert.Equal("something new", CliOutcome.DescribeRetained("something new"));
+        Assert.Empty(CliOutcome.Retained("no result"));
+    }
+
+    [Fact]
     public void RejectsMalformedStructuredResultEvenWithSuccessText()
     {
         Assert.False(CliOutcome.PreviewSucceeded("Dry run complete\n===RESULT==={"));

@@ -1152,6 +1152,26 @@ Describe 'Structured command results' {
         $next.status | Should -Be 'complete'
         @($next.errors).Count | Should -Be 0
     }
+    It 'Streams each line to the console only when asked, and still returns it' {
+        $saved = $env:MOLE_JSON_STREAM
+        $writer = New-Object IO.StringWriter
+        $original = [Console]::Out
+        try {
+            [Console]::SetOut($writer)
+            $env:MOLE_JSON_STREAM = '1'
+            $live = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action { Write-Host 'live line' } | ConvertFrom-Json
+            $env:MOLE_JSON_STREAM = $null
+            $quiet = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action { Write-Host 'quiet line' } | ConvertFrom-Json
+        }
+        finally {
+            [Console]::SetOut($original)
+            $env:MOLE_JSON_STREAM = $saved
+        }
+        $writer.ToString() | Should -Match 'live line'
+        $writer.ToString() | Should -Not -Match 'quiet line'
+        $live.messages | Should -Contain 'live line'
+        $quiet.messages | Should -Contain 'quiet line'
+    }
     It 'Emits a failed result when a command terminates early' {
         $result = Invoke-MoleJsonCommand -Command optimize -DryRun $true -Action { throw 'fixture failure' } | ConvertFrom-Json
         $result.status | Should -Be 'failed'
@@ -1207,6 +1227,8 @@ Describe 'Clean group selection' {
         Test-Path -LiteralPath $script:Kept | Should -BeTrue
         Test-Path -LiteralPath $script:Owner | Should -BeTrue
         (Get-CleanupStats).Retained['not selected'] | Should -Be 2
+        @($script:MoleCleanGroups.Keys) | Should -Be @('Fixture > Take me')
+        $script:MoleCleanGroups['Fixture > Take me'].size_bytes | Should -BeGreaterThan 0
     }
 
     It 'Matches the section as well as the label' {

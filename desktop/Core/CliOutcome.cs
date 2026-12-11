@@ -78,6 +78,55 @@ internal static class CliOutcome
         }
     }
 
+    /// <summary>summary.retained as (reason, count), largest first; "not selected" is left out (the user chose it).</summary>
+    public static System.Collections.Generic.List<(string Reason, long Count)> Retained(string resultLine)
+    {
+        const string marker = "===RESULT===";
+        var rows = new System.Collections.Generic.List<(string, long)>();
+        if (!resultLine.StartsWith(marker, StringComparison.Ordinal)) return rows;
+        try
+        {
+            using var document = JsonDocument.Parse(resultLine.Substring(marker.Length));
+            if (document.RootElement.TryObject("summary", out var summary) && summary.TryObject("retained", out var retained))
+                foreach (var entry in retained.EnumerateObject())
+                    if (entry.Name != "not selected" && entry.Value.ValueKind == JsonValueKind.Number && entry.Value.TryGetInt64(out var n) && n > 0)
+                        rows.Add((entry.Name, n));
+        }
+        catch (JsonException) { }
+        return rows.OrderByDescending(r => r.Item2).ToList();
+    }
+
+    /// <summary>The CLI's English retention reason in the user's words; an unknown one is shown as given.</summary>
+    public static string DescribeRetained(string reason) => reason switch
+    {
+        "protected, excluded or protection could not be verified" => "Được bảo vệ, nằm trong danh sách loại trừ hoặc không xác minh được",
+        "path identity unavailable" => "Không xác định được đường dẫn",
+        "owner running or safety check unavailable" or "owner or safety check unavailable" or "owner or safety check refused"
+            => "Ứng dụng sở hữu đang chạy hoặc chưa kiểm tra được",
+        _ when reason.StartsWith("refused: ", StringComparison.Ordinal) => "Bị từ chối: " + reason.Substring(9),
+        _ => reason
+    };
+
+    /// <summary>
+    /// One row per group the user chose: what the preview expected against what the real run reported.
+    /// A chosen group the real run did not report removed nothing.
+    /// </summary>
+    public static System.Collections.Generic.List<CleanResultRow> ReconcileClean(
+        System.Collections.Generic.IEnumerable<CleanGroup> chosen, System.Collections.Generic.IEnumerable<CleanGroup> actual)
+    {
+        var done = actual.GroupBy(g => g.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.SizeBytes));
+        return chosen.Select(g =>
+        {
+            bool ran = done.TryGetValue(g.Id, out var bytes);
+            string text;
+            if (!ran) text = g.Owner ? "Không chạy: công cụ đang dùng hoặc không còn đủ điều kiện" : "Giữ lại: đang dùng, bị khóa hoặc đã thay đổi";
+            else if (g.Owner) text = bytes > 0 ? $"Đã dọn {Format.Bytes(bytes)}" : "Đã chạy lệnh dọn của công cụ";
+            else if (bytes < g.SizeBytes * 9 / 10) text = $"Đã xóa {Format.Bytes(bytes)} / dự kiến {Format.Bytes(g.SizeBytes)}, phần còn lại được giữ";
+            else text = $"Đã xóa {Format.Bytes(bytes)}";
+            return new CleanResultRow(g.Section, g.Label, text, Kept: !ran);
+        }).ToList();
+    }
+
     /// <summary>"1.87GB · 133 mục" from clean's summary block, or null when it printed no totals.</summary>
     public static string? ExtractCleanTotals(string log)
     {

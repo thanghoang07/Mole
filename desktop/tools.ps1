@@ -17,10 +17,13 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 Add-Type -AssemblyName System.Windows.Forms
 
+# JSON-mode commands print each line as it happens, so the GUI log stays live.
+$env:MOLE_JSON_STREAM = '1'
+
 function Write-StructuredResult($Output) {
     $result = ($Output | Out-String) | ConvertFrom-Json
     if ($result.schema_version -ne 1) { throw 'Unsupported CLI result version' }
-    $result.messages | ForEach-Object { Write-Output $_ }
+    # Messages were already streamed while the command ran.
     $result.errors | ForEach-Object { Write-Output $_ }
     '===RESULT===' + ($result | ConvertTo-Json -Depth 8 -Compress)
 }

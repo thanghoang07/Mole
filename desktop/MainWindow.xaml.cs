@@ -44,6 +44,7 @@ public partial class MainWindow : Window, IAppHost
     private static readonly Visibility Hidden = Visibility.Collapsed;
 
     private readonly TaskGate gate = new();
+    private List<CleanGroup> pendingCleanSelection = new();
     private readonly OverviewViewModel overview;
     private readonly Dictionary<string, (PageViewModel Model, FrameworkElement View)> pages;
     private PageViewModel? activePage;
@@ -244,6 +245,7 @@ public partial class MainWindow : Window, IAppHost
 
         var file = Path.Combine(Path.GetTempPath(), $"dondia-clean-{Guid.NewGuid():N}.json");
         File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(chosen.Select(g => g.Id)));
+        pendingCleanSelection = chosen;
         try { await RunLoggedAsync(ToolCommand.CleanApply, file); }
         finally { try { File.Delete(file); } catch (IOException) { } }
     }
@@ -325,6 +327,13 @@ public partial class MainWindow : Window, IAppHost
             {
                 ok &= CliOutcome.CleanupSucceeded(Log.Text + Environment.NewLine + resultLine);
                 overview.SetPreviewResult(null); // the groups described the previous preview
+                overview.SetCleanResults(CliOutcome.ReconcileClean(pendingCleanSelection, CliOutcome.CleanGroups(resultLine)),
+                    CliOutcome.Retained(resultLine));
+                if (overview.HasResults)
+                {
+                    showingLogOverlay = false;
+                    ShowActiveToolView();
+                }
                 overview.RefreshDisk();
                 var removed = CliOutcome.ExtractCleanTotals(Log.Text);
                 ShowSummary(

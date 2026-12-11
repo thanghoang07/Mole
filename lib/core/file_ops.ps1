@@ -729,6 +729,7 @@ function Remove-SafeItem {
         # Log success
         $name = if ($Description) { $Description } else { Split-Path -Leaf $Path }
         Write-Success "$name $($script:Colors.Green)($sizeHuman)$($script:Colors.NC)"
+        Register-MoleCleanGroup -Label $name -Bytes $(if ($Recycle) { 0 } else { $size }) -Items 1
         Set-SectionActivity
         
         return $true
@@ -883,12 +884,14 @@ function Remove-SafeItems {
         }
         else {
             Write-Success "$Description $($script:Colors.Green)($removedCount $noun, $sizeHuman)$($script:Colors.NC)"
+            Register-MoleCleanGroup -Label $Description -Bytes $totalSize -Items $removedCount
         }
         Set-SectionActivity
     }
 }
 
-# Clean groups: one per previewed row, keyed "Section > Label". A selection
+# Clean groups: one per previewed or removed row, keyed "Section > Label", so a
+# real run's groups can be compared with its preview's. A selection
 # (set only by clean --selection) restricts removal to the listed keys, so a
 # group that was not previewed and chosen is kept.
 $script:MoleCleanSelection = $null

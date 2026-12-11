@@ -231,6 +231,22 @@ public class OverviewViewModelTests
     }
 
     [Fact]
+    public void ResultsStayUntilTheNextPreview()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        vm.SetCleanResults(new[] { new CleanResultRow("A", "x", "Đã xóa 1 KiB", false), new CleanResultRow("A", "y", "Giữ lại", true) },
+            new[] { ("path identity unavailable", 2L) });
+        Assert.True(vm.HasResults);
+        Assert.Equal("Kết quả lần dọn gần nhất · 1/2 nhóm đã xử lý", vm.ResultsTitle);
+        Assert.Contains("Không xác định được đường dẫn: 2 lần", vm.RetainedText);
+        vm.SetPreviewResult(null);
+        Assert.True(vm.HasResults);
+        vm.SetPreviewResult(true, null, TwoGroups());
+        Assert.False(vm.HasResults);
+        Assert.Equal("", vm.RetainedText);
+    }
+
+    [Fact]
     public void AFailedOrClearedPreviewDropsItsGroups()
     {
         var vm = new OverviewViewModel(new FakeHost());

@@ -695,6 +695,7 @@ function Get-MoleInstallNestedFiles {
         ".github\ISSUE_TEMPLATE\feature_request.md"
         ".github\dependabot.yml"
         ".github\workflows\check.yml"
+        ".github\workflows\fork.yml"
         ".github\workflows\release-windows.yml"
         ".github\workflows\test.yml"
         ".github\workflows\update-contributors.yml"
