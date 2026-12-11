@@ -20,6 +20,7 @@ internal static class Palette
     public static readonly SolidColorBrush Gray500 = Make(107, 114, 128);
     public static readonly SolidColorBrush Gray600 = Make(75, 85, 99);
     public static readonly SolidColorBrush Slate500 = Make(100, 116, 139);
+    public static readonly SolidColorBrush Slate900 = Make(15, 23, 42);
 
     public static readonly SolidColorBrush Emerald50 = Make(236, 253, 245);
     public static readonly SolidColorBrush Emerald200 = Make(167, 243, 208);

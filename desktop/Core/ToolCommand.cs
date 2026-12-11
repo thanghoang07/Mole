@@ -32,19 +32,12 @@ internal static class ToolCommand
         Paths, Update, Remove
     };
 
-    /// <summary>Pages that render their own view instead of the shared log and action bar.</summary>
-    public static bool HasOwnView(string page) =>
-        page is Status or UninstallList or Optimize or PurgeList or Analyze;
-
     /// <summary>Read-only tasks the user may cancel; destructive ones run to completion.</summary>
     public static bool IsCancellable(string command) =>
         command is Clean or Optimize or Analyze or Status
             or UninstallList or PurgeList
             or UninstallPreview or PurgePreview
             or History or About;
-
-    /// <summary>Tasks whose result arrives as a JSON line instead of a log.</summary>
-    public static bool ReturnsJson(string command) => command is Analyze or UninstallList or PurgeList;
 
     /// <summary>Step-2 task of a page's primary button: clean → clean-apply, about → remove.</summary>
     public static string ApplyFor(string page) => page == About ? Remove : page + "-apply";

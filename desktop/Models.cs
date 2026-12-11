@@ -6,6 +6,7 @@ namespace DonDia;
 
 public sealed record Tool(
     string Title,
+    string ShortTitle,
     string Description,
     string Hint,
     string Action,

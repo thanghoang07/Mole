@@ -31,10 +31,10 @@ Chọn **Quét xem trước** để chạy `clean --dry-run`. Xem nhật ký r�
 
 | Thư mục / tệp | Vai trò |
 | --- | --- |
-| `MainWindow.xaml.cs` | Khung cửa sổ: điều hướng, thanh trạng thái, dung lượng ổ đĩa, đóng cửa sổ. |
-| `MainWindow.<Trang>.cs` | Mỗi trang một tệp partial: `Uninstall`, `Optimize`, `Purge`, `Analyze`, `Status`, và `Runner` cho các tác vụ dùng nhật ký chung. |
-| `Core/` | Logic không chạm vào control: khởi chạy tiến trình (`MoleProcess`, `ScanSlot`), tên tác vụ (`ToolCommand`), các bộ đọc JSON và nhật ký CLI. |
-| `Ui/Palette.cs` | Màu dùng khi chạy, dạng brush đã Freeze. |
+| `MainWindow.xaml.cs` | Khung cửa sổ (`IAppHost`): điều hướng, thanh hành động và nhật ký chung, thanh trạng thái, chạy các tác vụ ghi nhật ký (Dọn tệp, Lịch sử, Quản lý CLI). |
+| `Views/` + `ViewModels/` | Mỗi trang có giao diện riêng là một UserControl gắn với một ViewModel: `Overview` (Dọn tệp), `Uninstall`, `Optimize`, `Purge`, `Analyze`, `Status`. ViewModel không chạm vào control nên test được. |
+| `Core/` | Logic không chạm vào control: khởi chạy tiến trình (`MoleProcess`, `ScanSlot`, `TaskGate` cho tác vụ chạy một lúc một cái), tên tác vụ (`ToolCommand`), các bộ đọc JSON và nhật ký CLI. |
+| `Ui/` | `Styles.xaml` (style dùng chung, nạp trong `App.xaml`), `Palette.cs` (brush đã Freeze), `Mvvm.cs` (`ObservableObject`, `RelayCommand`), `Sparkline.cs`. |
 | `tools.ps1` | Cầu nối PowerShell giữa ứng dụng và Mole CLI. |
 | `tests/` | Test xUnit cho `Core/` và cho hợp đồng với `tools.ps1` và `bin/*.ps1`. |
 
