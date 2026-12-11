@@ -17,6 +17,14 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 Add-Type -AssemblyName System.Windows.Forms
 
+function Write-StructuredResult($Output) {
+    $result = ($Output | Out-String) | ConvertFrom-Json
+    if ($result.schema_version -ne 1) { throw 'Unsupported CLI result version' }
+    $result.messages | ForEach-Object { Write-Output $_ }
+    $result.errors | ForEach-Object { Write-Output $_ }
+    '===RESULT===' + ($result | ConvertTo-Json -Depth 8 -Compress)
+}
+
 function Show-Decision([string]$Message, [string]$Title) {
     [Windows.Forms.MessageBox]::Show($Message, $Title, 'YesNo', 'Question', 'Button2') -eq 'Yes'
 }
@@ -29,8 +37,8 @@ function Get-AppSelectionId($App) {
     return ""
 }
 
-function Find-AppBySelectionId([string]$Id) {
-    $apps = @(Get-InstalledApplications -ForceRescan -Quiet)
+function Find-AppBySelectionId([string]$Id, [switch]$Fresh) {
+    $apps = @(Get-InstalledApplications -ForceRescan:$Fresh -Quiet)
     foreach ($app in $apps) {
         if ((Get-AppSelectionId $app) -eq $Id) { return $app }
     }
@@ -65,7 +73,7 @@ switch ($Task) {
     'uninstall-list' {
         . .\bin\uninstall.ps1
         try {
-            $items = @(foreach ($app in (Get-InstalledApplications -ForceRescan -Quiet)) {
+            $items = @(foreach ($app in (Get-InstalledApplications -ForceRescan:($Target -eq 'rescan') -Quiet)) {
                 $id = Get-AppSelectionId $app
                 if ([string]::IsNullOrWhiteSpace($id)) { continue }
                 [pscustomobject]@{
@@ -90,7 +98,9 @@ switch ($Task) {
         try {
             if (!$record) { throw 'Không tìm thấy ứng dụng đã chọn (có thể đã thay đổi).' }
             Set-DryRunMode -Enabled $true
-            Uninstall-SelectedApps -Apps @($record)
+            Write-StructuredResult (Invoke-MoleJsonCommand -Command uninstall -DryRun $true -Action {
+                Uninstall-SelectedApps -Apps @($record)
+            })
         } finally { Stop-Spinner }
         return
     }
@@ -98,13 +108,15 @@ switch ($Task) {
         . .\bin\uninstall.ps1
         if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn ứng dụng.' }
         if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
-        $record = Find-AppBySelectionId $Target
+        $record = Find-AppBySelectionId $Target -Fresh
         try {
             if (!$record) { throw 'Không tìm thấy ứng dụng đã chọn (có thể đã thay đổi).' }
             Set-DryRunMode -Enabled $false
             Reset-CleanupStats
-            Uninstall-SelectedApps -Apps @($record)
-            if ($script:MoleUninstallIncomplete) { throw 'Ứng dụng chưa được gỡ hoàn tất.' }
+            Write-StructuredResult (Invoke-MoleJsonCommand -Command uninstall -DryRun $false -Action {
+                Uninstall-SelectedApps -Apps @($record)
+                if ($script:MoleUninstallIncomplete) { throw 'Ứng dụng chưa được gỡ hoàn tất.' }
+            })
         } finally { Stop-Spinner }
         return
     }
@@ -135,6 +147,10 @@ switch ($Task) {
                     }
                 }
             })
+            if ($report -and (Get-Variable PurgeScanIssues -Scope Script -ErrorAction SilentlyContinue)) {
+                $report | Add-Member -NotePropertyName scan_issues -NotePropertyValue @($script:PurgeScanIssues) -Force
+                '===PATHS===' + (ConvertTo-Json -InputObject $report -Depth 5 -Compress)
+            }
             '===JSON===' + (ConvertTo-Json -InputObject $items -Depth 5 -Compress)
         } finally { Stop-Spinner }
         return
@@ -146,8 +162,10 @@ switch ($Task) {
         try {
             if (!$record) { throw 'Không tìm thấy dự án đã chọn.' }
             Set-DryRunMode -Enabled $true
-            Remove-ProjectArtifacts -Projects @($record)
-            Show-PurgeSummary
+            Write-StructuredResult (Invoke-MoleJsonCommand -Command purge -DryRun $true -Action {
+                Remove-ProjectArtifacts -Projects @($record)
+                Show-PurgeSummary
+            })
         } finally { Stop-Spinner }
         return
     }
@@ -161,8 +179,10 @@ switch ($Task) {
             Set-DryRunMode -Enabled $false
             Reset-CleanupStats
             $script:ItemsCleaned = 0
-            Remove-ProjectArtifacts -Projects @($record)
-            Show-PurgeSummary
+            Write-StructuredResult (Invoke-MoleJsonCommand -Command purge -DryRun $false -Action {
+                Remove-ProjectArtifacts -Projects @($record)
+                Show-PurgeSummary
+            })
         } finally { Stop-Spinner }
         return
     }
@@ -186,15 +206,19 @@ switch ($Task) {
         }
         exit $LASTEXITCODE
     }
-    'clean' { & .\mole.ps1 clean --dry-run }
-    'clean-apply' { & .\mole.ps1 clean }
+    'clean' { Write-StructuredResult (& .\mole.ps1 clean --dry-run --json) }
+    'clean-apply' { Write-StructuredResult (& .\mole.ps1 clean --json) }
     'protect' { & .\mole.ps1 clean --whitelist }
     'paths' { & .\mole.ps1 purge --paths }
-    'optimize' { & .\mole.ps1 optimize --dry-run }
+    'optimize' { Write-StructuredResult (& .\mole.ps1 optimize --dry-run --json) }
     'optimize-apply' {
-        # The CLI prompts elevated users about the optional System File Checker.
-        function Read-Host([string]$Prompt) { if (Show-Decision $Prompt 'Tối ưu Windows') { 'y' } else { 'n' } }
-        & .\mole.ps1 optimize
+        $options = @('--json')
+        $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+        if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and
+            (Show-Decision 'Chạy thêm kiểm tra tệp hệ thống SFC? Bước này có thể mất vài phút.' 'Tối ưu Windows')) {
+            $options += '--IncludeSfc'
+        }
+        Write-StructuredResult (& .\mole.ps1 optimize @options)
     }
     'history' { & .\mole.ps1 history }
     'about' { & .\mole.ps1 --version; & .\mole.ps1 --help }

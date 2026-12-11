@@ -1131,3 +1131,37 @@ $call
         Test-Path $script:Dest | Should -BeFalse
     }
 }
+
+Describe 'Structured command results' {
+    It 'Returns complete JSON independently of console wording' {
+        $result = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action {
+            Write-Host 'different wording'
+            $script:MoleCommandSummary = @{ items = 2 }
+        } | ConvertFrom-Json
+        $result.schema_version | Should -Be 1
+        $result.status | Should -Be 'complete'
+        $result.dry_run | Should -BeTrue
+        $result.summary.items | Should -Be 2
+        $result.messages | Should -Contain 'different wording'
+    }
+    It 'Reports partial errors and resets them on the next invocation' {
+        $result = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action { Write-MoleError 'fixture error' } | ConvertFrom-Json
+        $result.status | Should -Be 'partial'
+        $result.errors | Should -Contain 'fixture error'
+        $next = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action { } | ConvertFrom-Json
+        $next.status | Should -Be 'complete'
+        @($next.errors).Count | Should -Be 0
+    }
+    It 'Emits a failed result when a command terminates early' {
+        $result = Invoke-MoleJsonCommand -Command optimize -DryRun $true -Action { throw 'fixture failure' } | ConvertFrom-Json
+        $result.status | Should -Be 'failed'
+        $result.errors | Should -Contain 'fixture failure'
+    }
+    It 'Counts retained candidates without requiring an operation log write' {
+        Reset-CleanupStats
+        Add-MoleRetained -Reason 'fixture protection'
+        (Get-CleanupStats).Retained['fixture protection'] | Should -Be 1
+        Reset-CleanupStats
+        (Get-CleanupStats).Retained.Count | Should -Be 0
+    }
+}

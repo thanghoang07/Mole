@@ -642,3 +642,25 @@ Describe 'Owner cancellation evidence' {
         $script:FakeStopper.Disposed | Should -BeTrue
     }
 }
+
+Describe 'Incomplete cleanup result' {
+    It 'Identifies the failed stage and does not claim completion' {
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $script:WindowsDir 'bin\clean.ps1'), [ref]$null, [ref]$null)
+        foreach ($name in @('Start-Cleanup','Show-CleanupSummary')) {
+            $definition = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name}, $true)
+            . ([scriptblock]::Create($definition.Extent.Text))
+        }
+        $script:ExportListFile = Join-Path $TestDrive 'preview.txt'
+        $script:ExportListWritten = $false
+        Mock Invoke-UserCleanup { throw 'fixture error' }
+        Mock Clear-BrowserCaches { throw 'Later step ran' }
+        Mock Get-WindowsVersion { @{Name='Fixture'} }
+        Mock Get-FreeSpace { '10 GB' }
+        $result = Invoke-MoleJsonCommand -Command clean -DryRun $true -Action { Start-Cleanup -IsDryRun $true } | ConvertFrom-Json
+        $result.status | Should -Be 'partial'
+        $result.summary.failed_stage | Should -Be 'User files'
+        ($result.messages -join ' ') | Should -Match 'Dry run incomplete'
+        ($result.messages -join ' ') | Should -Not -Match 'Dry run complete'
+        Should -Invoke Clear-BrowserCaches -Times 0 -Exactly
+    }
+}

@@ -1,13 +1,13 @@
 using System;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace DonDia;
 
 /// <summary>
-/// The English phrases in CLI output that decide whether step 2 unlocks. They are the
-/// CLI's console text, not a stable API, so they live here once and CliOutcomeTests
-/// checks they still occur in bin/*.ps1 after each upstream merge.
+/// Reads the versioned result emitted by the CLI bridge. Legacy console output is
+/// accepted for older bridge callers that do not emit a result marker.
 /// </summary>
 internal static class CliOutcome
 {
@@ -22,14 +22,39 @@ internal static class CliOutcome
 
     /// <summary>clean / optimize preview run through the shared log (case-sensitive, as before).</summary>
     public static bool PreviewSucceeded(string log) =>
-        log.Contains(DryRunComplete, StringComparison.Ordinal) && !log.Contains(CleanupError, StringComparison.Ordinal);
+        StructuredSucceeded(log, preview: true) ??
+        (log.Contains(DryRunComplete, StringComparison.Ordinal) && !log.Contains(CleanupError, StringComparison.Ordinal));
 
     public static bool CleanupSucceeded(string log) =>
-        log.Contains(CleanupComplete, StringComparison.Ordinal) && !log.Contains(CleanupError, StringComparison.Ordinal);
+        StructuredSucceeded(log, preview: false) ??
+        (log.Contains(CleanupComplete, StringComparison.Ordinal) && !log.Contains(CleanupError, StringComparison.Ordinal));
+
+    public static bool OperationSucceeded(string result, bool preview) =>
+        StructuredSucceeded(result, preview) == true;
 
     /// <summary>The Optimize page's own background preview.</summary>
     public static bool OptimizePreviewSucceeded(string log) =>
+        StructuredSucceeded(log, preview: true) ??
         log.Contains(DryRunComplete, StringComparison.OrdinalIgnoreCase);
+
+    private static bool? StructuredSucceeded(string log, bool preview)
+    {
+        const string marker = "===RESULT===";
+        var line = log.Split('\n').LastOrDefault(value => value.StartsWith(marker, StringComparison.Ordinal));
+        if (line == null) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(line.Substring(marker.Length));
+            var result = document.RootElement;
+            return result.GetProperty("schema_version").GetInt32() == 1
+                && result.GetProperty("status").GetString() == "complete"
+                && result.GetProperty("dry_run").GetBoolean() == preview;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>"1.87GB · 133 mục" from clean's summary block, or null when it printed no totals.</summary>
     public static string? ExtractCleanTotals(string log)

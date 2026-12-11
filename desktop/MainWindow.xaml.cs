@@ -245,8 +245,10 @@ public partial class MainWindow : Window, IAppHost
             using var process = MoleProcess.Start(MoleProcess.Bridge(command));
             gate.Attach(process);
 
+            string resultLine = "";
             var errors = await MoleProcess.PumpAsync(process, line =>
             {
+                if (line.StartsWith("===RESULT===", StringComparison.Ordinal)) { resultLine = line; return; }
                 Log.AppendText(MoleProcess.StripAnsi(line) + Environment.NewLine);
                 Log.ScrollToEnd();
             });
@@ -258,10 +260,12 @@ public partial class MainWindow : Window, IAppHost
                 return;
             }
             bool ok = process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
+            if (command == ToolCommand.OptimizeApply)
+                ok &= CliOutcome.OperationSucceeded(resultLine, preview: false);
 
             if (command is ToolCommand.Clean or ToolCommand.Optimize)
             {
-                ok &= CliOutcome.PreviewSucceeded(Log.Text);
+                ok &= CliOutcome.PreviewSucceeded(Log.Text + Environment.NewLine + resultLine);
                 Clean.IsEnabled = ok;
                 var totals = CliOutcome.ExtractCleanTotals(Log.Text);
                 if (command == ToolCommand.Clean)
@@ -285,7 +289,7 @@ public partial class MainWindow : Window, IAppHost
             }
             else if (command == ToolCommand.CleanApply)
             {
-                ok &= CliOutcome.CleanupSucceeded(Log.Text);
+                ok &= CliOutcome.CleanupSucceeded(Log.Text + Environment.NewLine + resultLine);
                 overview.RefreshDisk();
                 var removed = CliOutcome.ExtractCleanTotals(Log.Text);
                 ShowSummary(

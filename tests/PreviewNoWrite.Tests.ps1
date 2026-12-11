@@ -147,6 +147,6 @@ Describe 'Real clean without write access' {
     It 'Asks before a real run and never before a dry run' {
         $source = Get-Content (Join-Path $script:Root 'bin\clean.ps1') -Raw
         $source | Should -Match '(?m)^exit 0\s*$'
-        $source | Should -Match 'if \(-not \$effectiveDryRun -and -not \(Test-CleanCanWrite -Folders @\(\$env:LOCALAPPDATA, \$env:APPDATA\)\)\) \{\s+exit 1\s+\}\s+Start-Cleanup -IsDryRun'
+        $source | Should -Match 'if \(-not \$effectiveDryRun -and -not \(Test-CleanCanWrite -Folders @\(\$env:LOCALAPPDATA, \$env:APPDATA\)\)\) \{\s+(if \(\$Json\) \{ throw ''[^'']+'' \}\s+)?exit 1\s+\}\s+Start-Cleanup -IsDryRun'
     }
 }

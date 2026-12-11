@@ -1,4 +1,4 @@
-# Mole - Purge Command
+﻿# Mole - Purge Command
 # Aggressive cleanup of project build artifacts
 
 #Requires -Version 5.1
@@ -6,6 +6,7 @@
 param(
     [Alias('dry-run')]
     [switch]$DryRun,
+    [switch]$Json,
 
     [Alias('d')]
     [switch]$DebugMode,
@@ -90,6 +91,7 @@ function Show-PurgeHelp {
     Write-Host ""
     Write-Host "$esc[33mOptions:$esc[0m"
     Write-Host "  --dry-run    Show what would be removed, change nothing"
+    Write-Host "  --json       Return a versioned JSON result, requires --dry-run"
     Write-Host "  --paths      Edit custom scan directories"
     Write-Host "  --debug      Enable debug logging"
     Write-Host "  --help       Show this help message"
@@ -496,20 +498,25 @@ function Get-PurgeProjectDirectories {
     $pending.Push(@{ Path = $Root; Depth = 0 })
     $excluded = @($script:ArtifactPatterns | Where-Object { $_.Type -eq 'Directory' } | ForEach-Object Name) + @('.git', '.idea')
     while ($pending.Count -gt 0) {
-        if ($timer.Elapsed.TotalSeconds -ge 15) { return }
+        if ($timer.Elapsed.TotalSeconds -ge 15) { Add-PurgeScanIssue $Root 'time limit'; return }
         $directory = $pending.Pop()
         $snapshot = Get-MolePathSnapshot -Path $directory.Path
-        if (-not $snapshot) { continue }
+        if (-not $snapshot) { Add-PurgeScanIssue $directory.Path 'path identity unavailable'; continue }
         try { $children = @(Get-ChildItem -LiteralPath $directory.Path -Force -ErrorAction Stop) }
-        catch { continue }
+        catch { Add-PurgeScanIssue $directory.Path 'directory unreadable'; continue }
         if (-not (Test-MolePathSnapshot $snapshot)) { continue }
         $marker = $children | Where-Object {
             -not $_.PSIsContainer -and ($_.Name -match '^(package\.json|composer\.json|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(\.kts)?|requirements\.txt|pyproject\.toml|.+\.(csproj|fsproj|vbproj|sln))$')
         } | Select-Object -First 1
         if ($marker) { [pscustomobject]@{ Path = $directory.Path; Marker = $marker.Name } }
-        if ($directory.Depth -ge 4) { continue }
+        if ($directory.Depth -ge 4) {
+            if ($children | Where-Object { $_.PSIsContainer -and $excluded -notcontains $_.Name -and ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 }) {
+                Add-PurgeScanIssue $directory.Path 'depth limit'
+            }
+            continue
+        }
         foreach ($child in $children) {
-            if ($timer.Elapsed.TotalSeconds -ge 15) { return }
+            if ($timer.Elapsed.TotalSeconds -ge 15) { Add-PurgeScanIssue $Root 'time limit'; return }
             if ($child.PSIsContainer -and $excluded -notcontains $child.Name -and
                 ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
                 $pending.Push(@{ Path = $child.FullName; Depth = $directory.Depth + 1 })
@@ -537,12 +544,14 @@ function Get-PurgeDisplayPath {
 
 function Find-Projects {
     param([string[]]$SearchPaths)
+    $script:PurgeScanIssues = @()
     $projects = @()
     $seen = @{}
     $pathCount = 0
     $totalPaths = @($SearchPaths).Count
     $processes = Get-PurgeProcessSnapshot
     if (-not $processes.Known) {
+        Add-PurgeScanIssue '' 'process inventory unavailable'
         Write-Host "  $([char]27)[33m$($script:Icons.Warning)$([char]27)[0m Could not read the process list, so nothing can be offered. Try mo purge again."
     }
     foreach ($searchPath in $SearchPaths) {
@@ -568,7 +577,18 @@ function Find-Projects {
         }
     }
     Write-Progress -Activity "Scanning for projects" -Completed
+    $script:MoleCommandSummary = @{ scan_issues = @($script:PurgeScanIssues); projects = $projects.Count }
+    foreach ($issue in $script:PurgeScanIssues) {
+        Write-MoleWarning "Scan incomplete ($($issue.reason)): $($issue.path). Scan this folder separately."
+    }
     return $projects | Sort-Object -Property TotalSizeKB -Descending
+}
+
+function Add-PurgeScanIssue {
+    param([string]$Path, [string]$Reason)
+    if (-not (Get-Variable PurgeScanIssues -Scope Script -ErrorAction SilentlyContinue)) { $script:PurgeScanIssues = @() }
+    $script:PurgeScanIssues += @{ path = $Path; reason = $Reason }
+    $script:MoleCommandStatus = 'partial'
 }
 
 function Find-ProjectArtifacts {
@@ -837,6 +857,13 @@ function Remove-ProjectArtifacts {
 # ============================================================================
 
 function Show-PurgeSummary {
+    if ($script:ItemsHeld -gt 0 -or $script:MoleRetained.Count -gt 0) { $script:MoleCommandStatus = 'partial' }
+    $script:MoleCommandSummary = @{
+        size_bytes = [long]$script:TotalSizeCleaned * 1024
+        items = $script:ItemsCleaned
+        held = $script:ItemsHeld
+        scan_issues = $(if (Get-Variable PurgeScanIssues -Scope Script -ErrorAction SilentlyContinue) { @($script:PurgeScanIssues) } else { @() })
+    }
     $heading = if ($script:MoleDryRunMode) { 'Dry run complete - no changes made' } else { 'Purge complete' }
     $details = @()
     if ($script:TotalSizeCleaned -gt 0) {
@@ -892,6 +919,7 @@ function Main {
     }
     catch {
         Write-MoleError $_.Exception.Message
+        if ($Json) { throw }
         exit 1
     }
 
@@ -912,7 +940,7 @@ function Main {
     }
 
     if ($null -eq $projects -or $projects.Count -eq 0) {
-        if ($script:ArtifactsHeldAtScan -eq 0) {
+        if ($script:ArtifactsHeldAtScan -eq 0 -and $script:PurgeScanIssues.Count -eq 0) {
             Write-Host ""
             Write-Host "$esc[32m$($script:Icons.Success)$esc[0m No cleanable artifacts found"
         }
@@ -930,7 +958,7 @@ function Main {
 
     # Project selection. Without a console to pick from, a preview covers every
     # project, as Mole CLI (macOS) does; a real run still needs the list.
-    if ($script:MoleDryRunMode -and -not (Test-MoleInteractiveOutput)) {
+    if ($script:MoleDryRunMode -and ((Get-Variable Json -ValueOnly -ErrorAction SilentlyContinue) -eq $true -or -not (Test-MoleInteractiveOutput))) {
         $selected = $projects
     }
     else {
@@ -979,6 +1007,12 @@ function Main {
 
 # Run main
 if ($MyInvocation.InvocationName -eq '.') { return }
-try { Main } finally { Stop-Spinner }
+try {
+    if ($Json -and -not $ShowHelp) {
+        if ($Paths -or -not ($DryRun -or $env:MOLE_DRY_RUN -eq '1')) { throw '--json requires --dry-run and cannot open the paths editor' }
+        Invoke-MoleJsonCommand -Command purge -DryRun $true -Action { Main }
+    }
+    else { Main }
+} finally { Stop-Spinner }
 # Git probes leave their own exit status; the router returns this one.
 exit 0

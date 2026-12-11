@@ -343,3 +343,43 @@ internal sealed class CultureScope : System.IDisposable
     public CultureScope(string name) => System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(name);
     public void Dispose() => System.Globalization.CultureInfo.CurrentCulture = previous;
 }
+
+public class StructuredOutcomeTests
+{
+    [Theory]
+    [InlineData("complete", true)]
+    [InlineData("partial", false)]
+    [InlineData("failed", false)]
+    public void UsesStructuredStatusInsteadOfConsoleWording(string status, bool expected)
+    {
+        var log = "Dry run complete\n===RESULT==={\"schema_version\":1,\"status\":\"" + status + "\",\"dry_run\":true}";
+        Assert.Equal(expected, CliOutcome.PreviewSucceeded(log));
+        Assert.Equal(expected, CliOutcome.OptimizePreviewSucceeded(log));
+        Assert.False(CliOutcome.CleanupSucceeded(log));
+    }
+
+    [Theory]
+    [InlineData("complete", false, true)]
+    [InlineData("complete", true, false)]
+    [InlineData("partial", false, false)]
+    public void OperationNeedsCompleteStatusForTheRequestedMode(string status, bool dryRun, bool expected)
+    {
+        var line = "===RESULT==={\"schema_version\":1,\"command\":\"uninstall\",\"status\":\"" + status + "\",\"dry_run\":" + (dryRun ? "true" : "false") + "}";
+        Assert.Equal(expected, CliOutcome.OperationSucceeded(line, preview: false));
+        Assert.False(CliOutcome.OperationSucceeded("", preview: false));
+    }
+
+    [Fact]
+    public void RejectsMalformedStructuredResultEvenWithSuccessText()
+    {
+        Assert.False(CliOutcome.PreviewSucceeded("Dry run complete\n===RESULT==={"));
+    }
+
+    [Fact]
+    public void ShowsIncompletePurgeScanInTheExistingWarningArea()
+    {
+        var warning = PurgeCatalog.PathsWarning("""{"entries":["D:\\Projects"],"missing":[],"scan_issues":[{"path":"D:\\Projects","reason":"time limit"}]}""");
+        Assert.Contains("D:\\Projects", warning);
+        Assert.Contains("time limit", warning);
+    }
+}

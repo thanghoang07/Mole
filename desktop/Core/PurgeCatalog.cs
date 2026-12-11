@@ -20,6 +20,11 @@ internal static class PurgeCatalog
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) return null;
+        if (root.TryGetProperty("scan_issues", out var issues) && issues.ValueKind == JsonValueKind.Array && issues.GetArrayLength() > 0)
+        {
+            var paths = issues.EnumerateArray().Take(10).Select(issue => $"{issue.Str("path")} ({issue.Str("reason")})");
+            return $"Quét chưa đầy đủ tại {issues.GetArrayLength()} vị trí. Thêm thư mục cần kiểm tra vào đường dẫn quét rồi quét lại. " + string.Join(", ", paths);
+        }
         List<string> Strings(string prop) => root.TryGetProperty(prop, out var v)
             ? v.AsList().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
             : new List<string>();

@@ -641,6 +641,7 @@ function Remove-SafeItem {
     # Validate path safety. One whitelist read serves this item's whole tree.
     $whitelistState = Get-WhitelistState
     if (-not (Test-SafePath -Path $Path -WhitelistState $whitelistState)) {
+        Add-MoleRetained -Reason 'protected, excluded or protection could not be verified'
         Write-Debug "Skipping protected/whitelisted path: $Path"
         return $false
     }
@@ -652,7 +653,7 @@ function Remove-SafeItem {
     }
 
     $pathSnapshot = Get-MolePathSnapshot -Path $Path -AllowLeafLink:(-not $Recycle)
-    if (-not $pathSnapshot) { return $false }
+    if (-not $pathSnapshot) { Add-MoleRetained -Reason 'path identity unavailable'; return $false }
     $isDirectory = Test-Path -LiteralPath $Path -PathType Container
     $validatedTree = $null
     if ($isDirectory) {
@@ -661,6 +662,7 @@ function Remove-SafeItem {
             if (-not $script:MoleDryRunMode) {
                 Write-MoleOperation -Action "SKIPPED" -Path $Path -Detail "refused: $($validatedTree['Reason'])"
             }
+            else { Add-MoleRetained -Reason "refused: $($validatedTree['Reason'])" }
             return $false
         }
     }
@@ -673,8 +675,8 @@ function Remove-SafeItem {
     if (-not (Test-SafePath $Path -WhitelistState $whitelistState) -or -not (Test-MolePathSnapshot $pathSnapshot)) { return $false }
 
     if ($null -ne $Guard) {
-        try { $allowed = & $Guard $Path } catch { return $false }
-        if ($allowed -isnot [bool] -or -not $allowed) { return $false }
+        try { $allowed = & $Guard $Path } catch { Add-MoleRetained -Reason 'owner or safety check unavailable'; return $false }
+        if ($allowed -isnot [bool] -or -not $allowed) { Add-MoleRetained -Reason 'owner or safety check refused'; return $false }
     }
     if (-not (Test-MolePathSnapshot $pathSnapshot)) { return $false }
 
@@ -770,6 +772,7 @@ function Remove-SafeItems {
     
     foreach ($path in $Paths) {
         if (-not (Test-SafePath -Path $path -WhitelistState $whitelistState)) {
+            Add-MoleRetained -Reason 'protected, excluded or protection could not be verified'
             continue
         }
         
@@ -788,6 +791,7 @@ function Remove-SafeItems {
                 if (-not $script:MoleDryRunMode) {
                     Write-MoleOperation -Action "SKIPPED" -Path $path -Detail "refused: $($validatedTree['Reason'])"
                 }
+                else { Add-MoleRetained -Reason "refused: $($validatedTree['Reason'])" }
                 continue
             }
         }
@@ -799,7 +803,7 @@ function Remove-SafeItems {
             $previewEntries.Add(@{ Path = $path; Snapshot = $pathSnapshot; Size = $size; Tree = $validatedTree })
             continue
         }
-        if (-not (Test-MoleRemovalCondition $CanRemove)) { continue }
+        if (-not (Test-MoleRemovalCondition $CanRemove)) { Add-MoleRetained -Reason 'owner running or safety check unavailable'; continue }
         if ($null -eq $validatedTree -and $size -le 0) { $sizeUnknown = $true }
         if (-not (Test-MolePathSnapshot $pathSnapshot)) { continue }
 
@@ -961,7 +965,7 @@ function Clear-DirectoryContents {
         return
     }
     
-    if (-not (Test-MoleRemovalCondition $CanRemove)) { return }
+    if (-not (Test-MoleRemovalCondition $CanRemove)) { Add-MoleRetained -Reason 'owner running or safety check unavailable'; return }
 
     $rootSnapshot = Get-MolePathSnapshot -Path $Path
     if (-not $rootSnapshot) { return }
@@ -989,6 +993,7 @@ function Get-CleanupStats {
         FilesCleaned  = $script:FilesCleaned
         TotalItems    = $script:TotalItems
         OwnerCleanups = $script:OwnerCleanups
+        Retained = $script:MoleRetained.Clone()
     }
 }
 
@@ -1001,6 +1006,7 @@ function Reset-CleanupStats {
     $script:FilesCleaned = 0
     $script:TotalItems = 0
     $script:OwnerCleanups = 0
+    $script:MoleRetained.Clear()
 }
 
 function Set-DryRunMode {

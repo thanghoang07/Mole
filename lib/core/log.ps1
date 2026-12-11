@@ -35,6 +35,43 @@ $script:LogConfig = @{
 $script:MoleOperationsLogFile = "$env:USERPROFILE\.config\mole\operations.log"
 $script:MoleOperationsLogMaxBytes = 5MB
 $script:MoleOperationsLogStarted = $false
+$script:MoleCommandStatus = 'complete'
+$script:MoleCommandSummary = @{}
+$script:MoleCommandErrors = New-Object 'System.Collections.Generic.List[string]'
+$script:MoleRetained = @{}
+
+function Add-MoleRetained {
+    param([string]$Reason)
+    if (-not $script:MoleRetained.ContainsKey($Reason)) { $script:MoleRetained[$Reason] = 0 }
+    $script:MoleRetained[$Reason]++
+}
+
+# JSON callers get a versioned result; console callers keep the existing text.
+function Invoke-MoleJsonCommand {
+    param([string]$Command, [bool]$DryRun, [scriptblock]$Action)
+    $script:MoleCommandStatus = 'complete'
+    $script:MoleCommandSummary = @{}
+    $script:MoleCommandErrors.Clear()
+    $messages = New-Object 'System.Collections.Generic.List[string]'
+    try {
+        & $Action 6>&1 3>&1 | ForEach-Object {
+            $messages.Add([regex]::Replace([string]$_, '\x1b\[[0-?]*[ -/]*[@-~]', ''))
+        }
+    }
+    catch {
+        $script:MoleCommandStatus = 'failed'
+        $script:MoleCommandErrors.Add($_.Exception.Message)
+    }
+    [ordered]@{
+        schema_version = 1
+        command = $Command
+        dry_run = $DryRun
+        status = $script:MoleCommandStatus
+        summary = $script:MoleCommandSummary
+        errors = @($script:MoleCommandErrors.ToArray())
+        messages = @($messages.ToArray())
+    } | ConvertTo-Json -Depth 8 -Compress
+}
 
 function ConvertTo-MoleLogValue {
     param([string]$Value)
@@ -59,6 +96,11 @@ function Write-MoleOperation {
         [string]$Detail = ""
     )
 
+    if ($Action -eq 'SKIPPED') { Add-MoleRetained -Reason $Detail }
+    if ($Action -eq 'FAILED') {
+        $script:MoleCommandStatus = 'partial'
+        $script:MoleCommandErrors.Add("$Path : $Detail")
+    }
     if ($env:MO_NO_OPLOG -eq "1" -or [string]::IsNullOrEmpty($Path)) { return }
 
     try {
@@ -185,6 +227,8 @@ function Write-MoleError {
         Write an error message
     #>
     param([string]$Message)
+    $script:MoleCommandStatus = 'partial'
+    $script:MoleCommandErrors.Add($Message)
     Write-LogMessage -Message $Message -Level "ERROR" -Color "Red" -Icon (Get-MoleIcon -Name "Error")
 }
 

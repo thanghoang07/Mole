@@ -594,3 +594,26 @@ Describe 'Purge dry run without a console' {
         Get-PurgeHomeState $userHome | Should -BeExactly $before
     }
 }
+
+Describe 'Purge scan coverage' {
+    It 'Reports unreadable directories as incomplete coverage' {
+        $script:PurgeScanIssues = @()
+        Mock Get-MolePathSnapshot { @{ Path='fixture' } }
+        Mock Get-ChildItem { throw 'access denied' }
+        @(Get-PurgeProjectDirectories -Root 'fixture').Count | Should -Be 0
+        $script:PurgeScanIssues.Count | Should -Be 1
+        $script:PurgeScanIssues[0].reason | Should -Be 'directory unreadable'
+    }
+    It 'Reports the depth limit and permits a narrower follow-up scan' {
+        $root = Join-Path $TestDrive 'coverage'
+        $leaf = Join-Path $root 'a\b\c\d\e'
+        New-Item -ItemType Directory -Path $leaf -Force | Out-Null
+        Set-Content (Join-Path $leaf 'package.json') '{}'
+        $script:PurgeScanIssues = @()
+        @(Get-PurgeProjectDirectories -Root $root).Count | Should -Be 0
+        @($script:PurgeScanIssues | Where-Object reason -eq 'depth limit').Count | Should -Be 1
+        $script:PurgeScanIssues = @()
+        @(Get-PurgeProjectDirectories -Root (Join-Path $root 'a')).Count | Should -Be 1
+        $script:PurgeScanIssues.Count | Should -Be 0
+    }
+}

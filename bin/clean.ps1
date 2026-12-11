@@ -1,4 +1,4 @@
-# Mole - Clean Command
+﻿# Mole - Clean Command
 # Deep cleanup for Windows with dry-run support and whitelist
 
 #Requires -Version 5.1
@@ -6,6 +6,7 @@
 param(
     [Alias('dry-run')]
     [switch]$DryRun,
+    [switch]$Json,
     
     [Alias('s')]
     [switch]$System,
@@ -69,6 +70,7 @@ function Show-CleanHelp {
     Write-Host ""
     Write-Host "$esc[33mOptions:$esc[0m"
     Write-Host "  --dry-run      Preview changes without deleting (recommended first run)"
+    Write-Host "  --json         Return a versioned JSON result"
     Write-Host "  --system       Include system-level cleanup (requires admin)"
     Write-Host "  --game-media   Clean old game replays, screenshots, recordings (>90d)"
     Write-Host "  --gpu-shaders  Clean GPU shader caches (games recompile them on next launch)"
@@ -135,6 +137,16 @@ function Show-CleanupSummary {
     $nc = Get-MoleColor -Name NC
     $heading = if ($IsDryRun) { 'Dry run complete - no changes made' } else { 'Cleanup complete' }
     $details = @()
+    if ($Stats.ContainsKey('FailedStage')) {
+        $heading = if ($IsDryRun) { 'Dry run incomplete - no changes made' } else { 'Cleanup incomplete' }
+        $details += "Failed stage: $($Stats.FailedStage). Later stages were not run."
+    }
+    $script:MoleCommandSummary = @{
+        size_bytes = [long]$Stats.TotalSizeKB * 1024
+        items = $Stats.FilesCleaned
+        failed_stage = $(if ($Stats.ContainsKey('FailedStage')) { $Stats.FailedStage } else { $null })
+        retained = $(if ($Stats.ContainsKey('Retained')) { $Stats.Retained } else { @{} })
+    }
     if ($Stats.TotalSizeKB -gt 0) {
         $size = Format-ByteSize -Bytes ($Stats.TotalSizeKB * 1024)
         if ($IsDryRun) {
@@ -147,8 +159,19 @@ function Show-CleanupSummary {
     elseif ($Stats.ContainsKey('OwnerCleanups') -and $Stats.OwnerCleanups -gt 0) {
         $details += $(if ($IsDryRun) { 'Tool caches are listed for review.' } else { 'Tool cache cleanup completed.' })
     }
+    elseif ($Stats.ContainsKey('FailedStage')) {
+        $details += 'Cleanup stopped before all checks completed.'
+    }
+    elseif ($Stats.ContainsKey('Retained') -and $Stats.Retained.Count -gt 0) {
+        $details += 'Candidates were retained; no additional space freed.'
+    }
     else {
         $details += $(if ($IsDryRun) { 'No significant reclaimable space detected.' } else { 'System was already clean; no additional space freed.' })
+    }
+    if ($Stats.ContainsKey('Retained')) {
+        foreach ($reason in $Stats.Retained.Keys | Sort-Object) {
+            $details += "Retained candidates ($reason): $($Stats.Retained[$reason])"
+        }
     }
     $details += "Free space: $(Get-FreeSpace)"
     if ($IsDryRun -and $script:ExportListWritten -and ($Stats.TotalSizeKB -gt 0 -or ($Stats.ContainsKey('OwnerCleanups') -and $Stats.OwnerCleanups -gt 0))) {
@@ -287,26 +310,33 @@ function Start-Cleanup {
     Set-DryRunMode -Enabled $IsDryRun
 
     # Run cleanup modules
+    $failedStage = $null
+    $stage = 'User files'
     try {
         # User essentials (temp, logs, etc.)
         Invoke-UserCleanup -TempDaysOld 7 -LogDaysOld 7
 
         # Browser caches
+        $stage = 'Browser caches'
         Clear-BrowserCaches
 
         # GPU shader caches (NVIDIA, AMD, Intel, DirectX) only on request: every game
         # compiles its shaders again on its next launch, which can take minutes
         if ($IncludeGpuShaders) {
+            $stage = 'GPU caches'
             Clear-GPUShaderCaches
         }
 
         # Application caches
+        $stage = 'Application caches'
         Clear-AppCaches
 
         # Developer tools
+        $stage = 'Developer tools'
         Invoke-DevToolsCleanup
 
         # Applications cleanup (with optional game media)
+        $stage = 'Applications'
         if ($IncludeGameMedia) {
             Invoke-AppCleanup -IncludeGameMedia -GameMediaDaysOld 90
         }
@@ -316,10 +346,12 @@ function Start-Cleanup {
 
         # System cleanup (if requested and admin)
         if ($IncludeSystem -and (Test-IsAdmin)) {
+            $stage = 'System'
             Invoke-SystemCleanup
         }
     }
     catch {
+        $failedStage = $stage
         Write-MoleError "Cleanup error: $_"
     }
     finally {
@@ -329,6 +361,7 @@ function Start-Cleanup {
 
     # Get final stats
     $stats = Get-CleanupStats
+    if ($failedStage) { $stats.FailedStage = $failedStage }
 
     # Show summary
     Show-CleanupSummary -Stats $stats -IsDryRun $IsDryRun
@@ -368,6 +401,7 @@ function Main {
 
     # Run cleanup
     if (-not $effectiveDryRun -and -not (Test-CleanCanWrite -Folders @($env:LOCALAPPDATA, $env:APPDATA))) {
+        if ($Json) { throw 'Cleanup write preflight failed' }
         exit 1
     }
 
@@ -375,6 +409,10 @@ function Main {
 }
 
 # Run main
-Main
+if ($Json -and -not $ShowHelp) {
+    if ($Whitelist) { throw '--json cannot open the whitelist editor' }
+    Invoke-MoleJsonCommand -Command clean -DryRun ($DryRun -or $env:MOLE_DRY_RUN -eq '1') -Action { Main }
+}
+else { Main }
 # A tool's own exit status stays its own; the router returns this one.
 exit 0

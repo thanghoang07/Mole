@@ -96,3 +96,6 @@ session.json
 journal/2026-03-11-safe-remove-design.md
 mole.cmd
 mo.cmd
+
+# PowerShell module cache written when LOCALAPPDATA points into desktop/
+desktop/Microsoft/

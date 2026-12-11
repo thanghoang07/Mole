@@ -93,7 +93,7 @@ public sealed class UninstallViewModel : PageViewModel
 
         try
         {
-            var process = MoleProcess.Start(MoleProcess.Bridge(ToolCommand.UninstallList));
+            var process = MoleProcess.Start(MoleProcess.Bridge(ToolCommand.UninstallList, forceRefresh ? "rescan" : null));
             if (!scan.Attach(loadId, process)) return;
 
             string? json = null;
@@ -181,11 +181,16 @@ public sealed class UninstallViewModel : PageViewModel
             using var process = MoleProcess.Start(MoleProcess.Bridge(command, app.Id));
             Gate.Attach(process);
 
+            string resultLine = "";
             var errors = await MoleProcess.PumpAsync(process,
-                line => PreviewLog += MoleProcess.StripAnsi(line) + Environment.NewLine);
+                line => {
+                    if (line.StartsWith("===RESULT===", StringComparison.Ordinal)) resultLine = line;
+                    else PreviewLog += MoleProcess.StripAnsi(line) + Environment.NewLine;
+                });
             if (!string.IsNullOrWhiteSpace(errors)) PreviewLog += errors + Environment.NewLine;
 
             bool ok = !Gate.Stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
+            ok &= CliOutcome.OperationSucceeded(resultLine, preview: !isApply);
             if (!isApply && ok)
             {
                 previewedId = app.Id;

@@ -1596,6 +1596,8 @@ function Uninstall-SelectedApps {
     if ($remainingCount -gt 0) { $details += "Still installed: $remainingCount" }
     if ($failCount -gt 0) { $details += "Failed: $failCount" }
     $script:MoleUninstallIncomplete = ($remainingCount -gt 0 -or $failCount -gt 0)
+    if ($script:MoleUninstallIncomplete) { $script:MoleCommandStatus = 'partial' }
+    $script:MoleCommandSummary = @{ uninstalled = $successCount; remaining = $remainingCount; failed = $failCount }
     $heading = if ($script:MoleUninstallIncomplete) { 'Uninstall incomplete' } else { 'Uninstall complete' }
     Show-SummaryBlock -Heading $heading -Details $details
 

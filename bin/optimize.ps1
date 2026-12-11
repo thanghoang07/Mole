@@ -1,4 +1,4 @@
-# Mole - Optimize Command
+﻿# Mole - Optimize Command
 # System optimization and health checks for Windows
 
 #Requires -Version 5.1
@@ -6,6 +6,8 @@
 param(
     [Alias('dry-run')]
     [switch]$DryRun,
+    [switch]$Json,
+    [switch]$IncludeSfc,
     
     [Alias('d')]
     [switch]$DebugMode,
@@ -48,6 +50,8 @@ function Show-OptimizeHelp {
     Write-Host ""
     Write-Host "$esc[33mOptions:$esc[0m"
     Write-Host "  --dry-run    Preview changes without applying"
+    Write-Host "  --json       Return a versioned JSON result (non-interactive)"
+    Write-Host "  --IncludeSfc Include SFC in an elevated JSON run"
     Write-Host "  --debug      Enable debug logging"
     Write-Host "  --help       Show this help message"
     Write-Host ""
@@ -717,6 +721,12 @@ function Test-WindowsUpdate {
 # ============================================================================
 
 function Show-OptimizeSummary {
+    $script:MoleCommandSummary = @{
+        optimizations = $script:OptimizationsApplied
+        issues_found = $script:IssuesFound
+        issues_fixed = $script:IssuesFixed
+        sfc_requested = $(Get-Variable IncludeSfc -ValueOnly -ErrorAction SilentlyContinue) -eq $true
+    }
     $heading = if ($script:DryRun) { 'Dry run complete - no changes made' } else { 'Optimization complete' }
     $details = @()
     if ($script:DryRun) {
@@ -783,8 +793,12 @@ function Main {
     Test-WindowsUpdate
     Test-SystemImage
 
+    if ((Get-Variable Json -ValueOnly -ErrorAction SilentlyContinue) -eq $true -and
+        (Get-Variable IncludeSfc -ValueOnly -ErrorAction SilentlyContinue) -eq $true -and
+        -not $script:DryRun -and (Test-IsAdmin)) { Test-SystemFiles }
+
     # System file check is slow, ask first
-    if (-not $script:DryRun -and (Test-IsAdmin)) {
+    if (-not $script:DryRun -and (Test-IsAdmin) -and (Get-Variable Json -ValueOnly -ErrorAction SilentlyContinue) -ne $true) {
         Write-Host ""
         $runSfc = Read-Host "Run System File Checker? This may take several minutes (y/N)"
         if ($runSfc -eq 'y' -or $runSfc -eq 'Y') {
@@ -797,4 +811,9 @@ function Main {
 }
 
 # Run main
-try { Main } finally { Stop-Spinner }
+try {
+    if ($Json -and -not $ShowHelp) {
+        Invoke-MoleJsonCommand -Command optimize -DryRun ($DryRun -or $env:MOLE_DRY_RUN -eq '1') -Action { Main }
+    }
+    else { Main }
+} finally { Stop-Spinner }

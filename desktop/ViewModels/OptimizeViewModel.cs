@@ -87,8 +87,12 @@ public sealed class OptimizeViewModel : PageViewModel
             var process = MoleProcess.Start(MoleProcess.Bridge(ToolCommand.Optimize));
             if (!scan.Attach(scanId, process)) return;
 
+            string resultLine = "";
             var errors = await MoleProcess.PumpAsync(process,
-                line => sb.AppendLine(MoleProcess.StripAnsi(line)),
+                line => {
+                    if (line.StartsWith("===RESULT===", StringComparison.Ordinal)) resultLine = line;
+                    else sb.AppendLine(MoleProcess.StripAnsi(line));
+                },
                 () => scan.IsCurrent(scanId));
             if (!string.IsNullOrWhiteSpace(errors)) sb.AppendLine(errors);
             if (!scan.IsCurrent(scanId)) return;
@@ -97,7 +101,7 @@ public sealed class OptimizeViewModel : PageViewModel
             if (IsActive) Host.ShowLog(lastLog);
 
             bool ok = process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors)
-                   && CliOutcome.OptimizePreviewSucceeded(lastLog);
+                   && CliOutcome.OptimizePreviewSucceeded(lastLog + Environment.NewLine + resultLine);
             Render(lastLog, isApplied: false);
             loaded = true;
             readyToApply = ok;

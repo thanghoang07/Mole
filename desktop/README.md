@@ -61,3 +61,23 @@ dotnet test desktop/tests/DonDia.Tests.csproj
 ```
 
 Nếu Git báo xung đột, giải quyết các tệp được liệt kê trước khi build. Mở ứng dụng, thử **Quét xem trước**, rồi chạy `git push origin my-gui` để cập nhật fork.
+
+## Kết quả có cấu trúc
+
+CLI hỗ trợ kết quả JSON phiên bản 1 qua các lệnh sau:
+
+```powershell
+.\mole.ps1 clean --dry-run --json
+.\mole.ps1 clean --json
+.\mole.ps1 optimize --dry-run --json
+.\mole.ps1 optimize --json
+.\mole.ps1 purge --dry-run --json
+```
+
+Kết quả gồm `schema_version`, `command`, `dry_run`, `status`, `summary`, `errors` và `messages`. `status` có ba giá trị `complete`, `partial`, `failed`. Hãy kiểm tra trường này ngay cả khi mã thoát là 0. JSON là kết quả cuối cùng sau khi tác vụ kết thúc.
+
+`summary.retained` của clean đếm những lần các ứng viên bị giữ lại tại các bước kiểm tra đã ghi nhận, theo lý do. Một ứng viên có thể là cả thư mục. Khi một bước clean phát sinh lỗi, `summary.failed_stage` nêu bước đó, và các bước phía sau sẽ chưa chạy.
+
+Purge JSON yêu cầu chế độ xem trước. `summary.scan_issues` liệt kê những vị trí chưa quét đầy đủ do giới hạn thời gian, độ sâu, quyền đọc hoặc thông tin tiến trình. Bạn có thể thêm trực tiếp thư mục sâu vào danh sách đường dẫn quét. Optimize JSON chạy theo quyền hiện tại và chỉ thêm SFC khi có quyền quản trị cùng cờ `--IncludeSfc`.
+
+GUI đọc trạng thái có cấu trúc cho clean, optimize và thao tác dự án. Danh sách ứng dụng dùng cache của CLI khi hợp lệ, nút làm mới quét lại, và bước thực thi gỡ ứng dụng luôn lấy danh sách mới.
