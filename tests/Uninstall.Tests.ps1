@@ -1,6 +1,11 @@
 ﻿# Mole Windows - uninstall regression tests
 
 BeforeAll {
+    # Windows 10's Appx module needs the compatibility host under PowerShell 7.
+    # Import real command metadata so Pester can mock and verify the removal boundary.
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue -ErrorAction Stop
+    }
     $script:WindowsDir = Split-Path -Parent $PSScriptRoot
     $libDir = Join-Path $script:WindowsDir "lib"
     . "$libDir\core\base.ps1"

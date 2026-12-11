@@ -2,6 +2,11 @@
 # The functions are lifted out of the command scripts so no menu or prompt runs.
 
 BeforeAll {
+    # Windows 10's Appx module needs the compatibility host under PowerShell 7.
+    # Import real command metadata so Pester can mock and verify the removal boundary.
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue -ErrorAction Stop
+    }
     $script:WindowsDir = Split-Path -Parent $PSScriptRoot
     $script:LibDir = Join-Path $script:WindowsDir "lib"
     . "$script:LibDir\core\base.ps1"
