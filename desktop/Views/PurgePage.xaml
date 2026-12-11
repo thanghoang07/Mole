@@ -9,7 +9,7 @@
         </Grid.RowDefinitions>
 
         <!-- Top Stats + Search & Sort Toolbar -->
-        <Border Grid.Row="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+        <Border Grid.Row="0" Style="{StaticResource Card}" Padding="12,10" Margin="0,0,0,8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -19,8 +19,8 @@
                 <!-- Summary Strip -->
                 <Grid Grid.Row="0" Margin="0,0,0,10">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SummaryCount}" FontSize="13" FontWeight="SemiBold" Foreground="#111827"/>
-                        <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="#059669" FontWeight="Medium" Margin="10,0,0,0"/>
+                        <TextBlock Text="{Binding SummaryCount}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
+                        <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="{StaticResource Emerald600}" FontWeight="Medium" Margin="10,0,0,0"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
@@ -35,19 +35,8 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Background="#F9FAFB" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="8,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
-                                       Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBox Grid.Column="1" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent"
-                                     Height="30" VerticalContentAlignment="Center" FontSize="13"
-                                     AutomationProperties.Name="Tìm dự án"/>
-                        </Grid>
-                    </Border>
+                    <TextBox Style="{StaticResource SearchBox}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="Tìm dự án"/>
 
                     <ComboBox Grid.Column="1" SelectedIndex="{Binding SortIndex}" Width="175" Height="32" Margin="8,0,0,0"
                               VerticalContentAlignment="Center">
@@ -61,7 +50,7 @@
 
         <!-- Non-blocking Scan Progress -->
         <ProgressBar Grid.Row="1" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" Height="3" IsIndeterminate="True"
-                     Foreground="#0F766E" Background="#E5E7EB" BorderThickness="0" Margin="0,0,0,8"/>
+                     Foreground="{StaticResource Teal700}" Background="{StaticResource Gray200}" BorderThickness="0" Margin="0,0,0,8"/>
 
         <!-- Master-Detail Body -->
         <Grid Grid.Row="2">
@@ -71,39 +60,15 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left: Projects List -->
-            <Border Grid.Column="0" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Margin="0,0,8,0" ClipToBounds="True">
+            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,8,0" ClipToBounds="True">
                 <Grid>
                     <ListBox ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" IsEnabled="{Binding IsListEnabled}" BorderThickness="0" Background="Transparent"
                              HorizontalContentAlignment="Stretch"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              AutomationProperties.Name="Danh sách dự án có thể dọn">
                         <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource MasterListItem}">
                                 <Setter Property="Padding" Value="12,10"/>
-                                <Setter Property="BorderBrush" Value="#F3F4F6"/>
-                                <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                                <Setter Property="Background" Value="White"/>
-                                <Setter Property="Cursor" Value="Hand"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="bd" Background="{TemplateBinding Background}"
-                                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                                    Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#F9FAFB"/>
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="#ECFDF5"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
                             </Style>
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
@@ -115,17 +80,17 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Margin="0,0,12,0">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
-                                            <Border Background="#F3F4F6" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CountBadge}" FontSize="10" FontWeight="SemiBold" Foreground="#4B5563"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis"/>
+                                            <Border Background="{StaticResource Gray100}" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding CountBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Gray600}"/>
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding DisplayPath}" FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding DisplayPath}" FontSize="11.5" Foreground="{StaticResource Gray500}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Width="92">
-                                        <TextBlock Text="{Binding TotalSizeText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#1F2937" TextAlignment="Right"/>
+                                        <TextBlock Text="{Binding TotalSizeText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray800}" TextAlignment="Right"/>
                                         <ProgressBar Value="{Binding SizePercent}" Maximum="100" Height="4" Margin="0,4,0,0"
-                                                     Style="{StaticResource FlatProgressBar}" Foreground="#0F766E"/>
+                                                     Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Teal700}"/>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
@@ -134,16 +99,16 @@
 
                     <!-- Empty State Overlay -->
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="&#xE943;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="#9CA3AF" HorizontalAlignment="Center"/>
-                        <TextBlock Text="Chưa tìm thấy dự án nào cần dọn" FontSize="14" FontWeight="SemiBold" Foreground="#374151" HorizontalAlignment="Center" Margin="0,8,0,4"/>
+                        <TextBlock Text="&#xE943;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="{StaticResource Gray400}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Chưa tìm thấy dự án nào cần dọn" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Gray700}" HorizontalAlignment="Center" Margin="0,8,0,4"/>
                         <TextBlock Text="Nếu mã nguồn của bạn nằm ngoài các thư mục mặc định, nhấn 'Thư mục quét' ở trên để thêm đường dẫn."
-                                   FontSize="12" Foreground="#6B7280" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"/>
+                                   FontSize="12" Foreground="{StaticResource Gray500}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
             <!-- Right: Project Artifacts & Inline Preview Card -->
-            <Border Grid.Column="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="16">
+            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -161,17 +126,17 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,8,0">
-                            <TextBlock Text="{Binding DetailName}" FontSize="16" FontWeight="Bold" Foreground="#111827" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding DetailPath}" FontSize="11.5" Foreground="#6B7280" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding DetailName}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding DetailPath}" FontSize="11.5" Foreground="{StaticResource Gray500}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <Button Grid.Column="1" Command="{Binding OpenFolderCommand}" Content="Mở Explorer" Style="{StaticResource SmallBtn}" VerticalAlignment="Top"/>
                     </Grid>
 
                     <!-- Artifacts List Label -->
-                    <TextBlock Grid.Row="1" Text="Thư mục build / bộ nhớ đệm phát hiện" FontSize="12" FontWeight="SemiBold" Foreground="#4B5563" Margin="0,12,0,6"/>
+                    <TextBlock Grid.Row="1" Text="Thư mục build / bộ nhớ đệm phát hiện" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray600}" Margin="0,12,0,6"/>
 
                     <!-- Artifacts Visual List -->
-                    <Border Grid.Row="2" Background="#F9FAFB" BorderBrush="#F3F4F6" BorderThickness="1" CornerRadius="8" MaxHeight="135" Margin="0,0,0,12">
+                    <Border Grid.Row="2" Background="{StaticResource Gray50}" BorderBrush="{StaticResource Gray100}" BorderThickness="1" CornerRadius="8" MaxHeight="135" Margin="0,0,0,12">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,6">
                             <ItemsControl ItemsSource="{Binding Artifacts}">
                                 <ItemsControl.ItemTemplate>
@@ -181,8 +146,8 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding RelativePath}" FontSize="12" Foreground="#1F2937" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F766E"/>
+                                            <TextBlock Text="{Binding RelativePath}" FontSize="12" Foreground="{StaticResource Gray800}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Teal700}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -191,13 +156,13 @@
                     </Border>
 
                     <!-- Inline Preview Label -->
-                    <TextBlock Grid.Row="3" Text="Kết quả xem trước &amp; nhật ký dọn" FontSize="12" FontWeight="SemiBold" Foreground="#4B5563" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="3" Text="Kết quả xem trước &amp; nhật ký dọn" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray600}" Margin="0,0,0,6"/>
 
                     <!-- Inline Preview Log -->
-                    <Border Grid.Row="4" Background="#FAFAFA" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="6">
+                    <Border Grid.Row="4" Background="{StaticResource Neutral50}" BorderBrush="{StaticResource Gray200}" BorderThickness="1" CornerRadius="6">
                         <TextBox Text="{Binding PreviewLog, Mode=OneWay}" TextChanged="ScrollLogToEnd" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                  Padding="10" Background="Transparent" BorderThickness="0"
-                                 FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5" Foreground="#1F2937"/>
+                                 FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5" Foreground="{StaticResource Gray800}"/>
                     </Border>
 
                     <!-- 2-Step Buttons -->

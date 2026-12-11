@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:DonDia.Views"
         Title="Dọn đĩa · Smart Care Hub" Width="1100" Height="720" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="#FAFBFD"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBackground}"
         FontFamily="Segoe UI Variable Text, Segoe UI, Arial" Closing="OnClosing">
 
     <Grid>
@@ -13,7 +13,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- Smart Care Hub Compact Icon Rail -->
-        <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E6EAF0" BorderThickness="0,0,1,0">
+        <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <!-- Brand Emblem -->
                 <StackPanel DockPanel.Dock="Top" Margin="0,18,0,12" HorizontalAlignment="Center">
@@ -27,16 +27,16 @@
                         <TextBlock Text="&#xE9F5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
                                    Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="Dọn đĩa" FontSize="11" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                    <TextBlock Text="Dọn đĩa" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Slate900}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
                 </StackPanel>
 
                 <!-- Compact Privilege Badge at Rail Bottom -->
                 <Border DockPanel.Dock="Bottom" Name="PrivBadgeBox" Margin="10,6,10,14" Padding="6,7"
-                        Background="#F8FAFC" CornerRadius="10" BorderBrush="#E6EAF0" BorderThickness="1"
+                        Background="{StaticResource Slate50}" CornerRadius="10" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
                         ToolTip="Quyền tài khoản đang chạy">
                     <StackPanel HorizontalAlignment="Center">
-                        <Ellipse Name="PrivDot" Width="8" Height="8" Fill="#6B7280" HorizontalAlignment="Center"/>
-                        <TextBlock Name="PrivText" Text="Chuẩn" FontSize="10" Foreground="#4B5563" FontWeight="SemiBold"
+                        <Ellipse Name="PrivDot" Width="8" Height="8" Fill="{StaticResource Gray500}" HorizontalAlignment="Center"/>
+                        <TextBlock Name="PrivText" Text="Chuẩn" FontSize="10" Foreground="{StaticResource Gray600}" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </Border>
@@ -74,8 +74,8 @@
             <!-- Page Header -->
             <Grid Grid.Row="0">
                 <StackPanel>
-                    <TextBlock Name="Heading" FontSize="24" FontWeight="Bold" Foreground="#111827"/>
-                    <TextBlock Name="Intro" Margin="0,4,0,0" FontSize="13" Foreground="#6B7280" TextWrapping="Wrap"/>
+                    <TextBlock Name="Heading" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Gray900}"/>
+                    <TextBlock Name="Intro" Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource Gray500}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Grid>
 
@@ -90,17 +90,17 @@
                     <Button Name="Clean" Click="RunApply" Style="{StaticResource DangerBtn}"/>
                     <Button Name="CancelBtn" Click="CancelRunning_Click" Content="Dừng / Hủy" Style="{StaticResource SecondaryBtn}" Visibility="Collapsed"/>
                     <Button Name="Extra" Click="RunExtra" Style="{StaticResource SecondaryBtn}"/>
-                    <TextBlock Name="StepHint" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12" Foreground="#6B7280" FontStyle="Italic"/>
+                    <TextBlock Name="StepHint" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource Gray500}" FontStyle="Italic"/>
                 </WrapPanel>
                 <Button Grid.Column="1" Name="ToggleLogBtn" Click="ToggleLog_Click" Content="Hiện nhật ký" Style="{StaticResource SmallBtn}" Visibility="Collapsed"/>
             </Grid>
 
             <!-- Indeterminate Busy Indicator -->
-            <ProgressBar Grid.Row="2" Name="BusyBar" Height="3" IsIndeterminate="True" Foreground="#0F766E" Background="#E5E7EB"
+            <ProgressBar Grid.Row="2" Name="BusyBar" Height="3" IsIndeterminate="True" Foreground="{StaticResource Teal700}" Background="{StaticResource Gray200}"
                          BorderThickness="0" Margin="0,0,0,10" Visibility="Hidden"/>
 
             <!-- Compact Result Summary Banner (Clean / Optimize) -->
-            <Border Grid.Row="3" Name="SummaryBanner" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+            <Border Grid.Row="3" Name="SummaryBanner" Background="{StaticResource Emerald50}" BorderBrush="{StaticResource Emerald200}" BorderThickness="1"
                     CornerRadius="8" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -108,10 +108,10 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Name="SummaryIcon" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="16" Foreground="#059669" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                               FontSize="16" Foreground="{StaticResource Emerald600}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <StackPanel Grid.Column="1">
-                        <TextBlock Name="SummaryTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="#065F46"/>
-                        <TextBlock Name="SummaryDetail" FontSize="12" Foreground="#047857" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        <TextBlock Name="SummaryTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Emerald800}"/>
+                        <TextBlock Name="SummaryDetail" FontSize="12" Foreground="{StaticResource Emerald700}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -127,18 +127,18 @@
 
 
                 <!-- VIEW 5: Unified Light Console / Log Panel -->
-                <Border Name="LogContainer" Background="White" CornerRadius="8" BorderBrush="#E5E7EB" BorderThickness="1" Visibility="Collapsed">
+                <Border Name="LogContainer" Background="White" CornerRadius="8" BorderBrush="{StaticResource Gray200}" BorderThickness="1" Visibility="Collapsed">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="36"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <Border Background="#F3F4F6" CornerRadius="7,7,0,0" BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="12,0">
+                        <Border Background="{StaticResource Gray100}" CornerRadius="7,7,0,0" BorderBrush="{StaticResource Gray200}" BorderThickness="0,0,0,1" Padding="12,0">
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#0F766E" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12.5" FontWeight="SemiBold" Foreground="#374151" VerticalAlignment="Center"/>
+                                    <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Teal700}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray700}" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button Name="CopyLogBtn" Click="CopyLog_Click" Content="Sao chép" Style="{StaticResource SmallBtn}"/>
@@ -150,18 +150,18 @@
                         <TextBox Grid.Row="1" Name="Log" AutomationProperties.Name="Kết quả" IsReadOnly="True"
                                  TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="14"
                                  FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
-                                 Background="#FAFAFA" Foreground="#1F2937" BorderThickness="0"
-                                 CaretBrush="#0F766E" SelectionBrush="#A7F3D0"/>
+                                 Background="{StaticResource Neutral50}" Foreground="{StaticResource Gray800}" BorderThickness="0"
+                                 CaretBrush="{StaticResource Teal700}" SelectionBrush="{StaticResource Emerald200}"/>
                     </Grid>
                 </Border>
             </Grid>
 
             <!-- Bottom Status Footer -->
-            <Border Grid.Row="5" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+            <Border Grid.Row="5" BorderBrush="{StaticResource Gray200}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Name="StatusDot" Width="8" Height="8" Fill="#10B981" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <TextBlock Name="Status" FontSize="12.5" Foreground="#4B5563" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <Ellipse Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Emerald500}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Name="Status" FontSize="12.5" Foreground="{StaticResource Gray600}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Grid>
             </Border>

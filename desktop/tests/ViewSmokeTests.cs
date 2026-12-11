@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using DonDia.Views;
 using Xunit;
 
@@ -16,7 +20,51 @@ namespace DonDia.Tests;
 public class ViewSmokeTests
 {
     [Fact]
-    public void EveryPageRendersWithItsViewModel()
+    public void XamlBrushesMatchPaletteColours() => RunSta(() =>
+    {
+        foreach (var field in typeof(Palette).GetFields(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (Application.Current.TryFindResource(field.Name) is SolidColorBrush xaml)
+                Assert.Equal(((SolidColorBrush)field.GetValue(null)!).Color, xaml.Color);
+        }
+    });
+
+    [Fact]
+    public void EveryPageRendersWithItsViewModel() => RunSta(() =>
+    {
+        // Set DONDIA_SNAPSHOT_DIR to save each render as PNG, e.g. to diff a XAML refactor.
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        var host = new FakeHost();
+        var uninstall = new UninstallViewModel(host);
+        uninstall.LoadJson("""[{"id":"reg:A","name":"Alpha","size_kb":10,"size_text":"10 KB"}]""");
+        var analyze = new AnalyzeViewModel(host);
+        analyze.LoadJson("""{"path":"C:\\x","total_size":10,"entries":[{"name":"a","path":"C:\\x\\a","size":10,"is_dir":true}]}""");
+        var status = new StatusViewModel(host);
+        status.ApplyJson("""{"host":"pc","cpu":{"usage":5},"memory":{"used_percent":40},"health_score":80,"disks":[{"mount":"C:","used_percent":50}],"network":[{"name":"eth"}],"top_processes":[{"pid":1,"name":"x"}]}""");
+
+        var pages = new List<(UserControl View, object Model)>
+        {
+            (new OverviewPage(), new OverviewViewModel(host)),
+            (new UninstallPage(), uninstall),
+            (new PurgePage(), new PurgeViewModel(host)),
+            (new OptimizePage(), new OptimizeViewModel(host, isAdministrator: false)),
+            (new AnalyzePage(), analyze),
+            (new StatusPage(), status),
+        };
+        foreach (var (view, model) in pages)
+        {
+            view.DataContext = model;
+            var window = new Window { Content = view, Width = 1000, Height = 700, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -20000 };
+            window.Show();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (snapshotDir != null) Snapshot(view, Path.Combine(snapshotDir, view.GetType().Name + ".png"));
+            window.Close();
+        }
+    });
+
+    /// <summary>Runs body on an STA thread with the app's shared styles loaded.</summary>
+    private static void RunSta(Action body)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -31,33 +79,7 @@ public class ViewSmokeTests
                         Source = new Uri("pack://application:,,,/DonDia;component/Ui/Styles.xaml")
                     });
                 }
-
-                var host = new FakeHost();
-                var uninstall = new UninstallViewModel(host);
-                uninstall.LoadJson("""[{"id":"reg:A","name":"Alpha","size_kb":10,"size_text":"10 KB"}]""");
-                var analyze = new AnalyzeViewModel(host);
-                analyze.LoadJson("""{"path":"C:\\x","total_size":10,"entries":[{"name":"a","path":"C:\\x\\a","size":10,"is_dir":true}]}""");
-                var status = new StatusViewModel(host);
-                status.ApplyJson("""{"host":"pc","cpu":{"usage":5},"memory":{"used_percent":40},"health_score":80,"disks":[{"mount":"C:","used_percent":50}],"network":[{"name":"eth"}],"top_processes":[{"pid":1,"name":"x"}]}""");
-
-                var pages = new List<(UserControl View, object Model)>
-                {
-                    (new OverviewPage(), new OverviewViewModel(host)),
-                    (new UninstallPage(), uninstall),
-                    (new PurgePage(), new PurgeViewModel(host)),
-                    (new OptimizePage(), new OptimizeViewModel(host, isAdministrator: false)),
-                    (new AnalyzePage(), analyze),
-                    (new StatusPage(), status),
-                };
-                foreach (var (view, model) in pages)
-                {
-                    view.DataContext = model;
-                    var window = new Window { Content = view, Width = 1000, Height = 700, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -20000 };
-                    window.Show();
-                    window.UpdateLayout();
-                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                    window.Close();
-                }
+                body();
             }
             catch (Exception ex)
             {
@@ -68,5 +90,15 @@ public class ViewSmokeTests
         thread.Start();
         thread.Join();
         Assert.Null(failure);
+    }
+
+    private static void Snapshot(FrameworkElement view, string path)
+    {
+        var bitmap = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path);
+        encoder.Save(file);
     }
 }
