@@ -30,7 +30,6 @@ function Get-AppSelectionId($App) {
 }
 
 function Find-AppBySelectionId([string]$Id) {
-    . .\bin\uninstall.ps1
     $apps = @(Get-InstalledApplications -ForceRescan -Quiet)
     foreach ($app in $apps) {
         if ((Get-AppSelectionId $app) -eq $Id) { return $app }
@@ -39,7 +38,6 @@ function Find-AppBySelectionId([string]$Id) {
 }
 
 function Find-ProjectByPath([string]$ProjectPath) {
-    . .\bin\purge.ps1
     $pathsToScan = @(Get-SearchPaths)
     if (!$pathsToScan.Count) { return $null }
     foreach ($project in (Find-Projects -SearchPaths $pathsToScan)) {
@@ -71,6 +69,7 @@ switch ($Task) {
         return
     }
     'uninstall-preview' {
+        . .\bin\uninstall.ps1
         if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn ứng dụng.' }
         $record = Find-AppBySelectionId $Target
         try {
@@ -81,6 +80,7 @@ switch ($Task) {
         return
     }
     'uninstall-apply' {
+        . .\bin\uninstall.ps1
         if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn ứng dụng.' }
         if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
         $record = Find-AppBySelectionId $Target
@@ -123,6 +123,7 @@ switch ($Task) {
         return
     }
     'purge-preview' {
+        . .\bin\purge.ps1
         if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn dự án.' }
         $record = Find-ProjectByPath $Target
         try {
@@ -134,6 +135,7 @@ switch ($Task) {
         return
     }
     'purge-apply' {
+        . .\bin\purge.ps1
         if ([string]::IsNullOrWhiteSpace($Target)) { throw 'Chưa chọn dự án.' }
         if ($env:MOLE_DRY_RUN -eq '1') { 'Chế độ chỉ xem trước đang bật.'; return }
         $record = Find-ProjectByPath $Target
