@@ -3,17 +3,18 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
     <!-- Semantic palette (same names and values as Ui/Palette.cs) -->
-    <SolidColorBrush x:Key="Canvas" Color="#F3F6F5"/>
-    <SolidColorBrush x:Key="Ink" Color="#18302B"/>
-    <SolidColorBrush x:Key="InkSoft" Color="#52665F"/>
-    <SolidColorBrush x:Key="Used" Color="#5B7A8C"/>
-    <SolidColorBrush x:Key="Reclaimable" Color="#D9A21B"/>
-    <SolidColorBrush x:Key="Free" Color="#DCE5E2"/>
-    <SolidColorBrush x:Key="Action" Color="#1D5B4F"/>
-    <SolidColorBrush x:Key="ActionHover" Color="#174A40"/>
-    <SolidColorBrush x:Key="Danger" Color="#B3261E"/>
-    <SolidColorBrush x:Key="DangerHover" Color="#8F1E18"/>
-    <SolidColorBrush x:Key="Line" Color="#D3DDDA"/>
+    <SolidColorBrush x:Key="Canvas" Color="#EAF1EE"/>
+    <SolidColorBrush x:Key="Ink" Color="#10261F"/>
+    <SolidColorBrush x:Key="InkSoft" Color="#3B5149"/>
+    <SolidColorBrush x:Key="Used" Color="#2C6E95"/>
+    <SolidColorBrush x:Key="Reclaimable" Color="#F2A900"/>
+    <SolidColorBrush x:Key="Free" Color="#C8D8D2"/>
+    <SolidColorBrush x:Key="Action" Color="#0B6B57"/>
+    <SolidColorBrush x:Key="ActionHover" Color="#085244"/>
+    <SolidColorBrush x:Key="Danger" Color="#C62019"/>
+    <SolidColorBrush x:Key="DangerHover" Color="#9C1812"/>
+    <SolidColorBrush x:Key="Line" Color="#C9D6D1"/>
+    <SolidColorBrush x:Key="Selected" Color="#BFE0D6"/>
 
     <!-- Warning banners (same names and values as Ui/Palette.cs) -->
     <SolidColorBrush x:Key="Amber50" Color="#FFFBEB"/>
@@ -111,7 +112,7 @@
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Action}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Selected}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -240,7 +241,7 @@
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource Canvas}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Selected}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -383,7 +384,7 @@
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource Canvas}"/>
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource InkSoft}"/>
                         </Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="{StaticResource Selected}"/></Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource Line}"/>
@@ -413,9 +414,9 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ProgressBar">
                     <Grid x:Name="TemplateRoot" ClipToBounds="True">
-                        <Border Background="{TemplateBinding Background}"/>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4"/>
                         <Border x:Name="PART_Track"/>
-                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left"/>
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="4" HorizontalAlignment="Left"/>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
@@ -466,7 +467,7 @@
         </Setter>
         <Style.Triggers>
             <Trigger Property="IsSelected" Value="True">
-                <Setter Property="Background" Value="{StaticResource Free}"/>
+                <Setter Property="Background" Value="{StaticResource Selected}"/>
                 <Setter Property="Foreground" Value="{StaticResource Ink}"/>
             </Trigger>
         </Style.Triggers>

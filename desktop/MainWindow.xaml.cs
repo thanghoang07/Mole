@@ -24,22 +24,22 @@ public partial class MainWindow : Window, IAppHost
     internal static readonly Tool[] Tools =
     {
         new("Dọn tệp", "Dọn tệp", "Dọn bộ nhớ đệm, nhật ký và tệp tạm của tài khoản Windows.",
-            "", "", ToolCommand.Clean, "", Section: 1),
+            "", "", ToolCommand.Clean, "\uEA99", Section: 1),
         new("Gỡ ứng dụng", "Gỡ ứng dụng", "Tìm kiếm, so sánh dung lượng và xem trước cách gỡ ứng dụng cùng thư mục còn sót.",
-            "Nhấn 'Quét ứng dụng' để tải danh sách ứng dụng Windows đã cài.", "", ToolCommand.UninstallList, "", Section: 1),
+            "Nhấn 'Quét ứng dụng' để tải danh sách ứng dụng Windows đã cài.", "", ToolCommand.UninstallList, "\uE74C", Section: 1),
         new("Dọn dự án", "Dọn dự án", "Tìm thư mục build và bộ nhớ đệm nặng trong các dự án phát triển.",
-            "Nhấn 'Quét dự án' để tìm các thư mục build có thể dọn.", "", ToolCommand.PurgeList, "", Section: 1),
+            "Nhấn 'Quét dự án' để tìm các thư mục build có thể dọn.", "", ToolCommand.PurgeList, "\uE943", Section: 1),
         new("Phân tích dung lượng", "Phân tích", "Xem trực quan dung lượng từng thư mục và các tệp lớn nhất trong thư mục bạn chọn.",
-            "Chọn thư mục hoặc ổ đĩa để phân tích.", "", ToolCommand.Analyze, "", Section: 2),
+            "Chọn thư mục hoặc ổ đĩa để phân tích.", "", ToolCommand.Analyze, "\uEB05", Section: 2),
         new("Theo dõi hệ thống", "Hệ thống", "Theo dõi CPU, RAM, điểm sức khỏe, ổ đĩa, mạng và tiến trình theo thời gian thực.",
-            "Nhấn 'Bắt đầu theo dõi' để cập nhật số liệu trực tiếp.", "", ToolCommand.Status, "", Section: 2),
+            "Nhấn 'Bắt đầu theo dõi' để cập nhật số liệu trực tiếp.", "", ToolCommand.Status, "\uE9D9", Section: 2),
         new("Tối ưu Windows", "Tối ưu", "Kiểm tra ổ đĩa và các tác vụ bảo trì mạng, bộ nhớ đệm theo quyền hiện tại.",
-            "Xem trước để biết bước nào có thể thực hiện với quyền hiện tại.", "", ToolCommand.Optimize, "", Section: 3),
+            "Xem trước để biết bước nào có thể thực hiện với quyền hiện tại.", "", ToolCommand.Optimize, "\uE945", Section: 3),
         new("Lịch sử", "Lịch sử", "Xem những thao tác Mole CLI đã ghi nhận trong nhật ký hệ thống.",
-            "Nhấn 'Đọc lịch sử' để xem các thao tác gần đây.", "Đọc lịch sử", ToolCommand.History, "", Section: 3),
+            "Nhấn 'Đọc lịch sử' để xem các thao tác gần đây.", "Đọc lịch sử", ToolCommand.History, "\uE81C", Section: 3),
         new("Quản lý CLI", "Quản lý CLI", "Xem phiên bản, trợ giúp và quản lý bản CLI cài riêng trong LocalAppData.",
             "Cập nhật và gỡ chỉ áp dụng cho bản cài riêng trong LocalAppData. Nhánh my-gui được cập nhật qua Git.",
-            "Phiên bản và trợ giúp", ToolCommand.About, "", Section: 3,
+            "Phiên bản và trợ giúp", ToolCommand.About, "\uE756", Section: 3,
             Apply: "Gỡ CLI cài riêng…", ExtraLabel: "Cập nhật CLI cài riêng…", ExtraCommand: ToolCommand.Update)
     };
 

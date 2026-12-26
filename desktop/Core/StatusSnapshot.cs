@@ -153,7 +153,7 @@ internal sealed record StatusSnapshot
             Health = health,
             HealthMessage = healthMsg,
             HealthBrush = health >= 80 ? Palette.Action : health >= 60 ? Palette.Amber800 : Palette.Danger,
-            HealthBackground = health >= 80 ? Palette.Free : health >= 60 ? Palette.Amber50 : Palette.Canvas,
+            HealthBackground = health >= 80 ? Palette.Selected : health >= 60 ? Palette.Amber50 : Palette.Canvas,
             DiskIoText = diskIo,
             Disks = disks,
             Network = network,

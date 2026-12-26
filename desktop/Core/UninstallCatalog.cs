@@ -41,7 +41,7 @@ internal static class UninstallCatalog
                 : (string.IsNullOrWhiteSpace(r.ver) ? r.pub : $"{r.pub}, v{r.ver}"),
             IsStore = r.isStore,
             SourceLabel = r.isStore ? "Store" : "Desktop",
-            BadgeBg = r.isStore ? Palette.Free : Palette.Canvas,
+            BadgeBg = r.isStore ? Palette.Selected : Palette.Canvas,
             BadgeFg = r.isStore ? Palette.Action : Palette.InkSoft,
             SizeKb = r.sizeKb,
             SizeText = r.sizeKb > 0

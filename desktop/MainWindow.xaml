@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:DonDia.Views"
         xmlns:local="clr-namespace:DonDia"
         Title="Dọn đĩa" Width="1100" Height="720" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource Canvas}"
+        WindowStartupLocation="CenterScreen" Background="White"
         FontFamily="Segoe UI Variable Text, Segoe UI, Arial" Closing="OnClosing">
 
     <Window.Resources>
@@ -27,11 +27,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{StaticResource Canvas}"/>
+                                <Setter TargetName="bd" Property="Background" Value="White"/>
                                 <Setter Property="Foreground" Value="{StaticResource Ink}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource Selected}"/>
                                 <Setter Property="Foreground" Value="{StaticResource Action}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
@@ -44,12 +44,12 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="168"/>
+            <ColumnDefinition Width="176"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
         <!-- Left Navigation Rail -->
-        <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+        <Border Grid.Column="0" Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Text="Dọn đĩa" FontSize="15" FontWeight="SemiBold"
                            Foreground="{StaticResource Ink}" Margin="16,18,16,4"/>
@@ -84,10 +84,11 @@
                         <DataTemplate>
                             <Grid ToolTip="{Binding Title}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="22"/>
+                                    <ColumnDefinition Width="24"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"
+                                           Foreground="{StaticResource Action}"
                                            VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                 <TextBlock Grid.Column="1" Text="{Binding ShortTitle}" FontSize="13" Margin="8,0,0,0"
                                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -174,7 +175,7 @@
                                      VerticalScrollBarVisibility="Auto" Padding="14"
                                      FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12"
                                      Background="{StaticResource Canvas}" Foreground="{StaticResource Ink}" BorderThickness="0"
-                                     CaretBrush="{StaticResource Action}" SelectionBrush="{StaticResource Free}"/>
+                                     CaretBrush="{StaticResource Action}" SelectionBrush="{StaticResource Selected}"/>
                         </Grid>
                     </Border>
                 </Grid>

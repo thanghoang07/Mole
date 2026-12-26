@@ -92,7 +92,7 @@ internal sealed partial record OptimizeReport(
             else if (!isApplied && joined.Contains("Would ", StringComparison.OrdinalIgnoreCase))
             {
                 readyCount++;
-                (badgeText, bg, fg) = ("Sẽ thực thi", Palette.Free, Palette.Action);
+                (badgeText, bg, fg) = ("Sẽ thực thi", Palette.Selected, Palette.Action);
                 details = TranslateDetails(body);
             }
             else if (joined.Contains("Could not", StringComparison.OrdinalIgnoreCase) ||
@@ -106,7 +106,7 @@ internal sealed partial record OptimizeReport(
                      joined.Contains("Healthy", StringComparison.OrdinalIgnoreCase) || isApplied)
             {
                 badgeText = header == "Disk Health" ? "Ổn định" : (isApplied ? "Đã hoàn tất" : "Sẵn sàng");
-                (bg, fg) = (Palette.Free, Palette.Action);
+                (bg, fg) = (Palette.Selected, Palette.Action);
                 details = TranslateDetails(body);
             }
             else

@@ -16,17 +16,18 @@ internal static class Palette
     }
 
     // Semantic palette (same names and values as Ui/Styles.xaml)
-    public static readonly SolidColorBrush Canvas = Make(243, 246, 245);
-    public static readonly SolidColorBrush Ink = Make(24, 48, 43);
-    public static readonly SolidColorBrush InkSoft = Make(82, 102, 95);
-    public static readonly SolidColorBrush Used = Make(91, 122, 140);
-    public static readonly SolidColorBrush Reclaimable = Make(217, 162, 27);
-    public static readonly SolidColorBrush Free = Make(220, 229, 226);
-    public static readonly SolidColorBrush Action = Make(29, 91, 79);
-    public static readonly SolidColorBrush ActionHover = Make(23, 74, 64);
-    public static readonly SolidColorBrush Danger = Make(179, 38, 30);
-    public static readonly SolidColorBrush DangerHover = Make(143, 30, 24);
-    public static readonly SolidColorBrush Line = Make(211, 221, 218);
+    public static readonly SolidColorBrush Canvas = Make(234, 241, 238);
+    public static readonly SolidColorBrush Ink = Make(16, 38, 31);
+    public static readonly SolidColorBrush InkSoft = Make(59, 81, 73);
+    public static readonly SolidColorBrush Used = Make(44, 110, 149);
+    public static readonly SolidColorBrush Reclaimable = Make(242, 169, 0);
+    public static readonly SolidColorBrush Free = Make(200, 216, 210);
+    public static readonly SolidColorBrush Action = Make(11, 107, 87);
+    public static readonly SolidColorBrush ActionHover = Make(8, 82, 68);
+    public static readonly SolidColorBrush Danger = Make(198, 32, 25);
+    public static readonly SolidColorBrush DangerHover = Make(156, 24, 18);
+    public static readonly SolidColorBrush Line = Make(201, 214, 209);
+    public static readonly SolidColorBrush Selected = Make(191, 224, 214);
 
     // Warning banners (same names and values as Ui/Styles.xaml)
     public static readonly SolidColorBrush Amber50 = Make(255, 251, 235);

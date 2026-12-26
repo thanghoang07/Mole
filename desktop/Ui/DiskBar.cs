@@ -21,6 +21,7 @@ public sealed class DiskBar : FrameworkElement
     private const double TotalHeight = TopHeight + ConnectorHeight + BottomHeight;
     private const double MinLabelWidth = 64d;
     private const double LabelPadX = 6d;
+    private const double CornerRadius = 6d;
     private const double DefaultWidth = 320d;
 
     private static readonly Duration ReleaseDuration = new(TimeSpan.FromMilliseconds(400));
@@ -136,35 +137,105 @@ public sealed class DiskBar : FrameworkElement
         double height = ActualHeight;
         if (width <= 0d || height <= 0d) return;
 
-        dc.DrawRectangle(Palette.Free, null, new Rect(0d, 0d, width, TopHeight));
-
+        double radius = Math.Min(CornerRadius, width / 2d);
         var drive = Drive;
-        if (drive == null || drive.Total <= 0L) return;
+        DiskBarLayout? layout = null;
+        SolidColorBrush? reclaimBrush = null;
 
-        var segments = Segments ?? Array.Empty<DiskSegment>();
-        var layout = DiskBarLayout.Compute(drive, segments, width);
-        var reclaimBrush = ReclaimBrush(ReleaseProgress);
-
-        if (layout.UsedWidth > 0d)
-            dc.DrawRectangle(Palette.Used, null, new Rect(0d, 0d, layout.UsedWidth, TopHeight));
-
-        if (layout.ReclaimWidth > 0d)
+        dc.PushClip(RoundedRectGeometry(new Rect(0d, 0d, width, TopHeight), radius));
+        try
         {
-            dc.DrawRectangle(reclaimBrush, null, new Rect(layout.UsedWidth, 0d, layout.ReclaimWidth, TopHeight));
+            dc.DrawRectangle(Palette.Free, null, new Rect(0d, 0d, width, TopHeight));
 
-            double minEdge = Math.Min(0.5d, width / 2d);
-            double maxEdge = Math.Max(minEdge, width - 0.5d);
-            double leftEdge = Math.Clamp(layout.UsedWidth, minEdge, maxEdge);
-            double rightEdge = Math.Clamp(layout.UsedWidth + layout.ReclaimWidth, minEdge, maxEdge);
-            dc.DrawLine(InkPen, new Point(leftEdge, 0d), new Point(leftEdge, TopHeight));
-            dc.DrawLine(InkPen, new Point(rightEdge, 0d), new Point(rightEdge, TopHeight));
+            if (drive != null && drive.Total > 0L)
+            {
+                var segments = Segments ?? Array.Empty<DiskSegment>();
+                layout = DiskBarLayout.Compute(drive, segments, width);
+                reclaimBrush = ReclaimBrush(ReleaseProgress);
+
+                if (layout.UsedWidth > 0d)
+                    dc.DrawRectangle(Palette.Used, null, new Rect(0d, 0d, layout.UsedWidth, TopHeight));
+
+                if (layout.ReclaimWidth > 0d)
+                {
+                    dc.DrawRectangle(reclaimBrush, null, new Rect(layout.UsedWidth, 0d, layout.ReclaimWidth, TopHeight));
+
+                    double minEdge = Math.Min(0.5d, width / 2d);
+                    double maxEdge = Math.Max(minEdge, width - 0.5d);
+                    double leftEdge = Math.Clamp(layout.UsedWidth, minEdge, maxEdge);
+                    double rightEdge = Math.Clamp(layout.UsedWidth + layout.ReclaimWidth, minEdge, maxEdge);
+                    dc.DrawLine(InkPen, new Point(leftEdge, 0d), new Point(leftEdge, TopHeight));
+                    dc.DrawLine(InkPen, new Point(rightEdge, 0d), new Point(rightEdge, TopHeight));
+                }
+            }
+        }
+        finally
+        {
+            dc.Pop();
         }
 
-        if (layout.Parts.Count == 0) return;
+        if (layout == null || layout.Parts.Count == 0) return;
 
         double bottomTop = TopHeight + ConnectorHeight;
-        dc.DrawLine(ConnectorPen, new Point(layout.UsedWidth, TopHeight), new Point(0d, bottomTop));
-        dc.DrawLine(ConnectorPen, new Point(layout.UsedWidth + layout.ReclaimWidth, TopHeight), new Point(width, bottomTop));
+        double minConnectorX = radius;
+        double maxConnectorX = Math.Max(minConnectorX, width - radius);
+        double leftConnectorStart = Math.Clamp(layout.UsedWidth, minConnectorX, maxConnectorX);
+        double rightConnectorStart = Math.Clamp(layout.UsedWidth + layout.ReclaimWidth, minConnectorX, maxConnectorX);
+        dc.DrawLine(ConnectorPen, new Point(leftConnectorStart, TopHeight), new Point(minConnectorX, bottomTop));
+        dc.DrawLine(ConnectorPen, new Point(rightConnectorStart, TopHeight), new Point(maxConnectorX, bottomTop));
+
+        dc.PushClip(RoundedRectGeometry(new Rect(0d, bottomTop, width, BottomHeight), radius));
+        try
+        {
+            for (int i = 0; i < layout.Parts.Count; i++)
+            {
+                var part = layout.Parts[i];
+                if (part.Width <= 0d) continue;
+
+                if (part.Segment.Selected)
+                {
+                    dc.DrawRectangle(reclaimBrush!, null, new Rect(part.X, bottomTop, part.Width, BottomHeight));
+                    if (i > 0 && layout.Parts[i - 1].Segment.Selected)
+                        dc.DrawLine(InkPen, new Point(part.X, bottomTop), new Point(part.X, bottomTop + BottomHeight));
+                }
+                else if (part.Width > 1d)
+                {
+                    var outlineRect = new Rect(part.X + 0.5d, bottomTop + 0.5d, part.Width - 1d, BottomHeight - 1d);
+                    bool roundLeft = part.X <= 0.001d;
+                    bool roundRight = part.X + part.Width >= width - 0.001d;
+                    if (roundLeft || roundRight)
+                    {
+                        double strokeRadius = Math.Max(0d, radius - 0.5d);
+                        double maxXRadius = roundLeft && roundRight ? outlineRect.Width / 2d : outlineRect.Width;
+                        double effectiveRadius = Math.Min(strokeRadius, Math.Min(maxXRadius, outlineRect.Height / 2d));
+                        if (effectiveRadius > 0d)
+                        {
+                            dc.DrawGeometry(
+                                null,
+                                DashedPen,
+                                RoundedOutlineGeometry(outlineRect, roundLeft ? effectiveRadius : 0d, roundRight ? effectiveRadius : 0d));
+                        }
+                        else
+                        {
+                            dc.DrawRectangle(null, DashedPen, outlineRect);
+                        }
+                    }
+                    else
+                    {
+                        dc.DrawRectangle(null, DashedPen, outlineRect);
+                    }
+                }
+                else
+                {
+                    double cx = part.X + part.Width / 2d;
+                    dc.DrawLine(DashedPen, new Point(cx, bottomTop), new Point(cx, bottomTop + BottomHeight));
+                }
+            }
+        }
+        finally
+        {
+            dc.Pop();
+        }
 
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var culture = CultureInfo.CurrentCulture;
@@ -172,24 +243,6 @@ public sealed class DiskBar : FrameworkElement
         for (int i = 0; i < layout.Parts.Count; i++)
         {
             var part = layout.Parts[i];
-            if (part.Width <= 0d) continue;
-
-            if (part.Segment.Selected)
-            {
-                dc.DrawRectangle(reclaimBrush, null, new Rect(part.X, bottomTop, part.Width, BottomHeight));
-                if (i > 0 && layout.Parts[i - 1].Segment.Selected)
-                    dc.DrawLine(InkPen, new Point(part.X, bottomTop), new Point(part.X, bottomTop + BottomHeight));
-            }
-            else if (part.Width > 1d)
-            {
-                dc.DrawRectangle(null, DashedPen, new Rect(part.X + 0.5d, bottomTop + 0.5d, part.Width - 1d, BottomHeight - 1d));
-            }
-            else
-            {
-                double cx = part.X + part.Width / 2d;
-                dc.DrawLine(DashedPen, new Point(cx, bottomTop), new Point(cx, bottomTop + BottomHeight));
-            }
-
             if (part.Width < MinLabelWidth) continue;
 
             double maxTextWidth = part.Width - LabelPadX * 2d;
@@ -255,6 +308,49 @@ public sealed class DiskBar : FrameworkElement
         var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
         brush.Freeze();
         return brush;
+    }
+
+    private static RectangleGeometry RoundedRectGeometry(Rect rect, double radius)
+    {
+        var geometry = new RectangleGeometry(rect, radius, radius);
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static StreamGeometry RoundedOutlineGeometry(Rect rect, double leftRadius, double rightRadius)
+    {
+        double left = rect.Left;
+        double top = rect.Top;
+        double right = rect.Right;
+        double bottom = rect.Bottom;
+
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            ctx.BeginFigure(new Point(left + leftRadius, top), isFilled: false, isClosed: true);
+
+            if (right - rightRadius > left + leftRadius)
+                ctx.LineTo(new Point(right - rightRadius, top), isStroked: true, isSmoothJoin: false);
+            if (rightRadius > 0d)
+                ctx.ArcTo(new Point(right, top + rightRadius), new Size(rightRadius, rightRadius), 0d, false, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: true);
+
+            if (bottom - rightRadius > top + rightRadius)
+                ctx.LineTo(new Point(right, bottom - rightRadius), isStroked: true, isSmoothJoin: false);
+            if (rightRadius > 0d)
+                ctx.ArcTo(new Point(right - rightRadius, bottom), new Size(rightRadius, rightRadius), 0d, false, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: true);
+
+            if (right - rightRadius > left + leftRadius)
+                ctx.LineTo(new Point(left + leftRadius, bottom), isStroked: true, isSmoothJoin: false);
+            if (leftRadius > 0d)
+                ctx.ArcTo(new Point(left, bottom - leftRadius), new Size(leftRadius, leftRadius), 0d, false, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: true);
+
+            if (bottom - leftRadius > top + leftRadius)
+                ctx.LineTo(new Point(left, top + leftRadius), isStroked: true, isSmoothJoin: false);
+            if (leftRadius > 0d)
+                ctx.ArcTo(new Point(left + leftRadius, top), new Size(leftRadius, leftRadius), 0d, false, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: true);
+        }
+        geometry.Freeze();
+        return geometry;
     }
 
     private static Pen Freeze(Pen pen)

@@ -110,7 +110,7 @@ public class UninstallCatalogTests
         Assert.Equal(3, apps.Count);
         var foo = apps.Single(a => a.Name == "Foo");
         Assert.True(foo.IsStore);
-        Assert.Same(Palette.Free, foo.BadgeBg);
+        Assert.Same(Palette.Selected, foo.BadgeBg);
         Assert.Same(Palette.Action, foo.BadgeFg);
         Assert.Equal("Contoso, v1.0", foo.PublisherLine);
         Assert.Equal(100, foo.SizePercent);
@@ -334,6 +334,10 @@ public class OptimizeReportTests
         Assert.Equal("• Sẽ làm mới bộ nhớ đệm DNS (ipconfig /flushdns).", r.Cards[1].Details);
         Assert.Equal("Phát hiện 12 ứng dụng khởi động cùng Windows.", r.Cards[4].Details);
         Assert.Equal("✓ C: — Ổn định", r.Cards[0].Details);
+        Assert.Same(Palette.Selected, r.Cards[0].BadgeBg);
+        Assert.Same(Palette.Action, r.Cards[0].BadgeFg);
+        Assert.Same(Palette.Selected, r.Cards[1].BadgeBg);
+        Assert.Same(Palette.Action, r.Cards[1].BadgeFg);
     }
 
     [Fact]
@@ -387,6 +391,7 @@ public class StatusSnapshotTests
         Assert.Equal("", s.RamWarning);
         Assert.Equal("Rất tốt", s.HealthMessage);
         Assert.Same(Palette.Action, s.HealthBrush);
+        Assert.Same(Palette.Selected, s.HealthBackground);
         var disk = Assert.Single(s.Disks);
         Assert.Equal("C:", disk.Mount);
         Assert.Same(Palette.Used, disk.BarBrush);
@@ -575,8 +580,10 @@ public class PaletteTests
 {
     [Theory]
     [InlineData(nameof(Palette.Ink), nameof(Palette.Canvas))]
+    [InlineData(nameof(Palette.Ink), "White")]
     [InlineData(nameof(Palette.InkSoft), nameof(Palette.Canvas))]
     [InlineData(nameof(Palette.InkSoft), "White")]
+    [InlineData(nameof(Palette.Action), "White")]
     [InlineData(nameof(Palette.Ink), nameof(Palette.Reclaimable))]
     [InlineData("White", nameof(Palette.Action))]
     [InlineData("White", nameof(Palette.ActionHover))]
@@ -584,7 +591,10 @@ public class PaletteTests
     [InlineData("White", nameof(Palette.DangerHover))]
     [InlineData(nameof(Palette.Danger), nameof(Palette.Canvas))]
     [InlineData(nameof(Palette.Amber800), nameof(Palette.Amber50))]
-    [InlineData(nameof(Palette.Action), nameof(Palette.Free))]
+    [InlineData(nameof(Palette.Action), nameof(Palette.Selected))]
+    [InlineData(nameof(Palette.Ink), nameof(Palette.Selected))]
+    [InlineData(nameof(Palette.InkSoft), nameof(Palette.Free))]
+    [InlineData(nameof(Palette.Danger), "White")]
     public void TextPairsAreReadable(string foreground, string background)
     {
         var ratio = Contrast(ColorOf(foreground), ColorOf(background));
@@ -611,6 +621,24 @@ public class PaletteTests
     }
 }
 
+public class MenuTests
+{
+    [Fact]
+    public void MenuPagesHaveDistinctSingleCharacterIcons()
+    {
+        Assert.NotEmpty(MainWindow.Tools);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tool in MainWindow.Tools)
+        {
+            Assert.NotNull(tool.Icon);
+            Assert.Equal(1, tool.Icon.Length);
+            Assert.False(char.IsWhiteSpace(tool.Icon[0]), tool.ShortTitle);
+            Assert.False(char.IsSurrogate(tool.Icon[0]), tool.ShortTitle);
+            Assert.True(seen.Add(tool.Icon), $"Duplicate icon for {tool.ShortTitle}");
+        }
+    }
+}
+
 public class ModelToStringTests
 {
     [Fact]
@@ -626,7 +654,7 @@ public class ModelToStringTests
             Title = "Bộ nhớ đệm DNS",
             Details = "d",
             BadgeText = "Sẽ thực thi",
-            BadgeBg = Palette.Free,
+            BadgeBg = Palette.Selected,
             BadgeFg = Palette.Action
         };
         var analyzeRow = AnalyzeReport.Parse("""{"path":"C:\\x","total_size":10,"entries":[{"name":"cache","path":"C:\\x\\cache","size":10,"is_dir":true}]}""").Entries[0];

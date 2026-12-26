@@ -35,7 +35,7 @@ public sealed class StatusViewModel : PageViewModel
     private string healthMessage = "—";
     private double healthValue;
     private Brush healthBrush = Palette.Action;
-    private Brush healthBackground = Palette.Free;
+    private Brush healthBackground = Palette.Selected;
     private string diskIoText = "Đọc: 0.0 MB/s, Ghi: 0.0 MB/s";
     private IReadOnlyList<DiskStatusItem> disks = Array.Empty<DiskStatusItem>();
     private IReadOnlyList<NetStatusItem> network = Array.Empty<NetStatusItem>();
@@ -83,7 +83,7 @@ public sealed class StatusViewModel : PageViewModel
     public IReadOnlyList<double> CpuHistory => cpuHistory.ToArray();
     public IReadOnlyList<double> RamHistory => ramHistory.ToArray();
 
-    public Brush LiveBackground => live == LiveState.Running ? Palette.Free : Palette.Canvas;
+    public Brush LiveBackground => live == LiveState.Running ? Palette.Selected : Palette.Canvas;
     public Brush LiveBorder => Palette.Line;
     public Brush LiveDot => live == LiveState.Running ? Palette.Action : Palette.InkSoft;
     public Brush LiveForeground => live == LiveState.Running ? Palette.Action : Palette.InkSoft;

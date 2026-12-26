@@ -50,6 +50,7 @@ public class ViewSmokeTests
             nameof(Palette.Used), nameof(Palette.Reclaimable), nameof(Palette.Free),
             nameof(Palette.Action), nameof(Palette.ActionHover),
             nameof(Palette.Danger), nameof(Palette.DangerHover), nameof(Palette.Line),
+            nameof(Palette.Selected),
             nameof(Palette.Amber50), nameof(Palette.Amber200), nameof(Palette.Amber800)
         };
         foreach (var name in semantic)
@@ -155,7 +156,7 @@ public class ViewSmokeTests
         foreach (var width in new[] { 640, 880 })
         {
             var bar = new DiskBar { Drive = drive, Segments = segments };
-            var host = new Border { Background = Palette.Canvas, Width = width, Child = bar };
+            var host = new Border { Background = Brushes.White, Width = width, Child = bar };
             var window = new Window
             {
                 Content = host,
@@ -183,6 +184,85 @@ public class ViewSmokeTests
                 window.Close();
             }
         }
+    });
+
+    [Fact]
+    public void DiskBarRoundsAllFourOuterCornersOfBothTiers() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        const int width = 640;
+        const int height = 72;
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("C:", 238L * gb, 37L * gb);
+
+        byte[] RenderPixels(IReadOnlyList<DiskSegment> segments)
+        {
+            var bar = new DiskBar { Drive = drive, Segments = segments, Width = width };
+            var window = new Window
+            {
+                Content = bar,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStyle = WindowStyle.None,
+                Left = -20000
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Assert.Equal(width, bar.ActualWidth);
+                Assert.Equal(height, bar.ActualHeight);
+
+                var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(bar);
+                var pixels = new byte[width * height * 4];
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                return pixels;
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        static byte Alpha(byte[] pixels, int x, int y) => pixels[(y * width + x) * 4 + 3];
+
+        static void AssertOuterCornersTransparent(byte[] pixels)
+        {
+            // Top bar: y = 0..17
+            Assert.Equal(0, Alpha(pixels, 0, 0));
+            Assert.Equal(0, Alpha(pixels, width - 1, 0));
+            Assert.Equal(0, Alpha(pixels, 0, 17));
+            Assert.Equal(0, Alpha(pixels, width - 1, 17));
+
+            // Lower tier: y = 34..71
+            Assert.Equal(0, Alpha(pixels, 0, 34));
+            Assert.Equal(0, Alpha(pixels, width - 1, 34));
+            Assert.Equal(0, Alpha(pixels, 0, 71));
+            Assert.Equal(0, Alpha(pixels, width - 1, 71));
+        }
+
+        var selectedOnly = RenderPixels(new[]
+        {
+            new DiskSegment("Bộ nhớ đệm trình duyệt", (long)(1.20 * gb), Selected: true),
+            new DiskSegment("Công cụ lập trình", (long)(0.90 * gb), Selected: true),
+        });
+        AssertOuterCornersTransparent(selectedOnly);
+        Assert.True(Alpha(selectedOnly, 0, 9) > 0, "Top bar middle of left edge should be filled");
+        Assert.True(Alpha(selectedOnly, 0, 53) > 0, "Lower tier middle of left edge should be filled");
+
+        var unselectedEnds = RenderPixels(new[]
+        {
+            new DiskSegment("Tệp tạm hệ thống", (long)(0.80 * gb), Selected: false),
+            new DiskSegment("Bộ nhớ đệm trình duyệt", (long)(1.20 * gb), Selected: true),
+            new DiskSegment("Nhật ký và báo cáo lỗi", (long)(0.60 * gb), Selected: false),
+        });
+        AssertOuterCornersTransparent(unselectedEnds);
+        Assert.True(Alpha(unselectedEnds, 0, 9) > 0, "Top bar middle of left edge should be filled");
+        Assert.True(Enumerable.Range(40, 26).Any(y => Alpha(unselectedEnds, 0, y) > 0), "Lower tier unselected left edge should show dashed outline");
+        Assert.True(Enumerable.Range(40, 26).Any(y => Alpha(unselectedEnds, width - 1, y) > 0), "Lower tier unselected right edge should show dashed outline");
     });
 
     [Fact]
@@ -242,7 +322,7 @@ public class ViewSmokeTests
             foreach (var (width, height) in sizes)
             {
                 var view = new OverviewPage { DataContext = build() };
-                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
                 var window = new Window
                 {
                     Content = host,
@@ -319,7 +399,7 @@ public class ViewSmokeTests
             foreach (var (width, height) in sizes)
             {
                 var view = new UninstallPage { DataContext = build() };
-                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
                 var window = new Window
                 {
                     Content = host,
@@ -415,7 +495,7 @@ public class ViewSmokeTests
             {
                 var model = build();
                 var view = new PurgePage { DataContext = model };
-                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
                 var window = new Window
                 {
                     Content = host,
@@ -494,7 +574,7 @@ public class ViewSmokeTests
 
         foreach (var (snapshotName, view, checkDriveHidden) in cases)
         {
-            var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+            var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
             var window = new Window
             {
                 Content = host,
@@ -572,7 +652,7 @@ public class ViewSmokeTests
 
             foreach (var (name, view, verify) in pages)
             {
-                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
                 var window = new Window
                 {
                     Content = host,
@@ -638,7 +718,7 @@ public class ViewSmokeTests
 
         foreach (var (snapshotName, view, verify) in cases)
         {
-            var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+            var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
             var window = new Window
             {
                 Content = host,
@@ -757,7 +837,7 @@ public class ViewSmokeTests
         vm.LoadJson("[" + entries + "]");
 
         var view = new PurgePage { DataContext = vm };
-        var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+        var host = new Border { Background = Brushes.White, Padding = new Thickness(24, 16, 24, 12), Child = view };
         var window = new Window
         {
             Content = host,

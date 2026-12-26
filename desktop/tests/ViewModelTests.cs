@@ -1283,6 +1283,8 @@ public class StatusViewModelTests
         Assert.Null(vm.PrimaryAction);
         Assert.Equal(new PageAction("Tạm dừng", vm.PauseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
         Assert.Equal("Tạm dừng", vm.PauseLabel);
+        Assert.Same(Palette.Selected, vm.HealthBackground);
+        Assert.Same(Palette.Selected, vm.LiveBackground);
         Assert.Same(vm.RefreshCommand, vm.RefreshShortcut);
         Assert.True(vm.RefreshCommand.CanExecute(null));
 
@@ -1291,6 +1293,7 @@ public class StatusViewModelTests
         Assert.Equal(new PageAction("Tiếp tục", vm.PauseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
         Assert.Equal("Tiếp tục", vm.PauseLabel);
         Assert.Equal("Tạm dừng", vm.LiveLabel);
+        Assert.Same(Palette.Canvas, vm.LiveBackground);
         Assert.Contains(nameof(PageViewModel.SecondaryActions), changed);
         Assert.Equal(StatusKind.Info, host.Reports[^1].Kind);
     }

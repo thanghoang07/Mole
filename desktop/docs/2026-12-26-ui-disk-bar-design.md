@@ -56,19 +56,20 @@ Thanh là một control mới, `Ui/DiskBar.cs`, tự vẽ trong `OnRender` như 
 
 | Tên | Mã | Nghĩa |
 |---|---|---|
-| Nền | `#F3F6F5` | Nền cửa sổ. Vùng danh sách dùng trắng |
-| Mực | `#18302B` | Chữ chính. Chữ phụ `#52665F` |
-| Đang dùng | `#5B7A8C` | Dung lượng đang chiếm, mọi thanh dung lượng, CPU, RAM |
-| Dọn được | `#D9A21B` | Chỉ dùng cho thứ có thể lấy lại. Chữ trên nền này dùng Mực |
-| Còn trống | `#DCE5E2` | Chỗ trống, rãnh của thanh |
-| Hành động | `#1D5B4F` | Nút chính an toàn, viền focus, mục đang chọn |
-| Nguy hiểm | `#B3261E` | Nút xóa và lỗi, không dùng cho gì khác |
+| Nền | `#EAF1EE` | Menu trái, tiêu đề nhóm, dòng xen kẽ. Trang và danh sách dùng trắng |
+| Mực | `#10261F` | Chữ chính. Chữ phụ `#3B5149` |
+| Đang dùng | `#2C6E95` | Dung lượng đang chiếm, mọi thanh dung lượng, CPU, RAM |
+| Dọn được | `#F2A900` | Chỉ dùng cho thứ có thể lấy lại. Chữ trên nền này dùng Mực |
+| Còn trống | `#C8D8D2` | Chỗ trống, rãnh của thanh |
+| Đang chọn | `#BFE0D6` | Mục đang chọn, nhãn trạng thái tốt |
+| Hành động | `#0B6B57` | Nút chính an toàn, viền focus, mục đang chọn |
+| Nguy hiểm | `#C62019` | Nút xóa và lỗi, không dùng cho gì khác |
 
 - Phân tích: thư mục lớn không còn màu đỏ hay cam. Thanh dùng màu Đang dùng; dòng có cờ `cleanable` dùng màu Dọn được. `Palette.ForShare` bị bỏ.
 - Ổ còn dưới 10% trống: giữ màu thanh, thêm chữ "Sắp đầy" màu Nguy hiểm cạnh số trống.
 - CPU và RAM cùng một màu; ngưỡng cảnh báo thể hiện bằng chữ.
 - Cảnh báo (thiếu quyền, quét chưa đủ) giữ nền vàng nhạt và biểu tượng tam giác hiện có, để không lẫn với màu Dọn được.
-- Màu Dọn được chỉ tương phản khoảng 2:1 với Đang dùng và Còn trống, nên `DiskBar` kẻ vạch Mực 1 px ở hai mép đoạn dọn được. Không dựa vào màu để phân biệt.
+- Màu Dọn được chỉ tương phản khoảng 2,8:1 với Đang dùng và 1,4:1 với Còn trống, nên `DiskBar` kẻ vạch Mực 1 px ở hai mép đoạn dọn được. Không dựa vào màu để phân biệt.
 - Tương phản chữ tối thiểu 4,5:1. Có test tính tỷ lệ cho các cặp chữ và nền ở bảng trên.
 
 ## Chữ
@@ -80,7 +81,7 @@ Thanh là một control mới, `Ui/DiskBar.cs`, tự vẽ trong `OnRender` như 
 
 ## Bố cục
 
-Tất cả canh trái. Danh sách là dòng phẳng có đường kẻ mảnh, không bọc từng khối trong thẻ. Bo góc 4 px cho nút và ô nhập, 0 cho danh sách và thanh ổ đĩa.
+Tất cả canh trái. Danh sách là dòng phẳng có đường kẻ mảnh, không bọc từng khối trong thẻ. Bo góc 4 px cho nút, ô nhập và các thanh nhỏ; 6 px cho thanh ổ đĩa; 0 cho danh sách.
 
 ```
 ┌────────────────┬──────────────────────────────────────────────┐
