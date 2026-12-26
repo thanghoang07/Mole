@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -205,11 +207,296 @@ public class OptimizeViewModelTests
 
 public class OverviewViewModelTests
 {
+    private const long GB = 1024L * 1024 * 1024;
+
     private static CleanGroup[] TwoGroups() => new[]
     {
         new CleanGroup("Browser caches > Chrome Cache", "Browser caches", "Chrome Cache", 2048, 2, false),
         new CleanGroup("Developer tools > npm cache", "Developer tools", "npm cache", 0, 0, true),
     };
+
+    private static CleanGroup[] ThreeGroups() => new[]
+    {
+        new CleanGroup("Browser caches > Chrome Cache", "Browser caches", "Chrome Cache", (long)Math.Round(1.20 * GB), 10, false),
+        new CleanGroup("Developer tools > pip cache", "Developer tools", "pip cache", (long)Math.Round(0.90 * GB), 5, false),
+        new CleanGroup("Developer tools > npm cache", "Developer tools", "npm cache", 0, 0, true),
+    };
+
+    [Fact]
+    public void StateTableMatchesEveryPhaseAndSelection()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var pendingDelays = new List<(TimeSpan Duration, TaskCompletionSource Done)>();
+        var vm = new OverviewViewModel(new FakeHost(), d =>
+        {
+            var tcs = new TaskCompletionSource();
+            pendingDelays.Add((d, tcs));
+            return tcs.Task;
+        });
+
+        // NotScanned
+        Assert.Equal(CleanPhase.NotScanned, vm.Phase);
+        Assert.Equal(new PageAction("Quét", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Thư mục bảo vệ", vm.ProtectCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Quét không thay đổi gì trên máy", vm.ActionHint);
+        Assert.Equal("Quét để biết có thể lấy lại bao nhiêu", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Ready, tick hết
+        var groups = ThreeGroups();
+        vm.SetPreviewResult(true, null, groups);
+        Assert.Equal(CleanPhase.Ready, vm.Phase);
+        Assert.Equal(new PageAction("Dọn 2,10 GB…", vm.CleanCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã chọn 3/3 nhóm", vm.ActionHint);
+        Assert.Equal("Có thể lấy lại", vm.HeadlineText);
+        Assert.Equal("2,10 GB", vm.HeadlineSize);
+
+        // Ready, chỉ tick Owner
+        groups[0].IsSelected = false;
+        groups[1].IsSelected = false;
+        Assert.Equal(CleanPhase.Ready, vm.Phase);
+        Assert.Equal(new PageAction("Dọn 1 nhóm…", vm.CleanCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Same(vm.CleanCommand, vm.PrimaryAction!.Command);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã chọn 1/3 nhóm", vm.ActionHint);
+        Assert.Equal("Chưa ước tính được dung lượng", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Ready, không tick
+        vm.SelectNoneCommand.Execute(null);
+        Assert.Equal(CleanPhase.Ready, vm.Phase);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Chọn ít nhất một nhóm để dọn", vm.ActionHint);
+        Assert.Equal("Chưa chọn nhóm nào", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Empty
+        vm.SetPreviewResult(true, null, Array.Empty<CleanGroup>());
+        Assert.Equal(CleanPhase.Empty, vm.Phase);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Không có mục nào cần dọn", vm.ActionHint);
+        Assert.Equal("Không có mục nào cần dọn", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Failed
+        vm.SetPreviewResult(false);
+        Assert.Equal(CleanPhase.Failed, vm.Phase);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Quét chưa hoàn tất. Mở nhật ký để xem lỗi", vm.ActionHint);
+        Assert.Equal("Chưa quét xong", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Cancelled
+        vm.SetCancelled();
+        Assert.Equal(CleanPhase.Cancelled, vm.Phase);
+        Assert.Equal(new PageAction("Quét", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Thư mục bảo vệ", vm.ProtectCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã hủy quét", vm.ActionHint);
+        Assert.Equal("Quét để biết có thể lấy lại bao nhiêu", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+
+        // Cleaned
+        vm.SetPreviewResult(true, null, ThreeGroups());
+        vm.SetCleaned(true, 3L * GB);
+        Assert.Equal(CleanPhase.Cleaned, vm.Phase);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Đã dọn xong", vm.ActionHint);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("3,00 GB", vm.HeadlineSize);
+        Assert.True(vm.IsReleased);
+        Assert.True(vm.HasGroups);
+        Assert.Equal(TimeSpan.FromMilliseconds(400), Assert.Single(pendingDelays).Duration);
+        pendingDelays[0].Done.SetResult();
+        Assert.False(vm.IsReleased);
+        Assert.False(vm.HasGroups);
+
+        // CleanFailed with bytes (immediate, no delay)
+        vm.SetPreviewResult(true, null, ThreeGroups());
+        vm.SetCleaned(false, 1L * GB);
+        Assert.Equal(CleanPhase.CleanFailed, vm.Phase);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Dọn chưa hoàn tất. Mở nhật ký để xem lỗi", vm.ActionHint);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("1,00 GB", vm.HeadlineSize);
+        Assert.False(vm.IsReleased);
+        Assert.False(vm.HasGroups);
+        Assert.Single(pendingDelays);
+
+        // CleanFailed without bytes
+        vm.SetCleaned(false, null);
+        Assert.Equal(CleanPhase.CleanFailed, vm.Phase);
+        Assert.Equal(new PageAction("Quét lại", vm.ScanCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Dọn chưa hoàn tất. Mở nhật ký để xem lỗi", vm.ActionHint);
+        Assert.Equal("Dọn chưa hoàn tất", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+    }
+
+    [Fact]
+    public void SegmentsMergeBySectionAndSelection()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        var groups = new[]
+        {
+            new CleanGroup("Browser caches > Chrome", "Browser caches", "Chrome", 1200, 10, false),
+            new CleanGroup("Browser caches > Edge", "Browser caches", "Edge", 800, 5, false),
+            new CleanGroup("Developer tools > npm", "Developer tools", "npm", 0, 0, true),
+        };
+        vm.SetPreviewResult(true, null, groups);
+
+        var merged = Assert.Single(vm.Segments);
+        Assert.Equal(new DiskSegment("Browser caches", 2000, Selected: true), merged);
+        Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+
+        groups[1].IsSelected = false;
+        Assert.Equal(2, vm.Segments.Count);
+        Assert.Contains(new DiskSegment("Browser caches", 1200, Selected: true), vm.Segments);
+        Assert.Contains(new DiskSegment("Browser caches", 800, Selected: false), vm.Segments);
+        Assert.DoesNotContain(vm.Segments, s => s.Label == "Developer tools");
+        Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+    }
+
+    [Fact]
+    public void EditingTheProtectListNeedsANewScan()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        vm.SetPreviewResult(true, null, TwoGroups());
+        Assert.Equal(CleanPhase.Ready, vm.Phase);
+        Assert.True(vm.HasGroups);
+
+        vm.BeginRun(ToolCommand.Protect);
+        Assert.Equal(CleanPhase.NotScanned, vm.Phase);
+        Assert.False(vm.HasGroups);
+        Assert.Empty(vm.Segments);
+        Assert.False(vm.CleanCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void CleaningKeepsTheGroupsUntilItEnds()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        vm.SetPreviewResult(true, null, TwoGroups());
+        Assert.True(vm.CleanCommand.CanExecute(null));
+
+        vm.BeginRun(ToolCommand.CleanApply);
+        Assert.Equal(CleanPhase.Cleaning, vm.Phase);
+        Assert.True(vm.HasGroups);
+        Assert.False(vm.CleanCommand.CanExecute(null));
+        Assert.Null(vm.PrimaryAction);
+    }
+
+    [Fact]
+    public void AScanStartedDuringTheReleaseKeepsItsState()
+    {
+        var tcs = new TaskCompletionSource();
+        TimeSpan? waited = null;
+        var fakeDrive = new DriveSpace("Z:", Total: 1, Free: 0);
+        var vm = new OverviewViewModel(new FakeHost(), d =>
+        {
+            waited = d;
+            return tcs.Task;
+        }) { Drive = fakeDrive };
+
+        vm.SetPreviewResult(true, null, TwoGroups());
+        Assert.Equal(fakeDrive, vm.Drive);
+        vm.SetCleaned(true, 1024);
+        Assert.Equal(TimeSpan.FromMilliseconds(400), waited);
+        Assert.True(vm.IsReleased);
+        Assert.Equal(fakeDrive, vm.Drive);
+
+        vm.BeginRun(ToolCommand.Clean);
+        Assert.Equal(CleanPhase.Scanning, vm.Phase);
+        Assert.False(vm.IsReleased);
+        Assert.Null(vm.PrimaryAction);
+        Assert.NotEqual(fakeDrive, vm.Drive);
+
+        tcs.SetResult();
+        Assert.Equal(CleanPhase.Scanning, vm.Phase);
+        Assert.False(vm.IsReleased);
+    }
+
+    [Fact]
+    public void OwnerOnlyCleanupWithZeroBytesHidesSize()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var tcs = new TaskCompletionSource();
+        var vm = new OverviewViewModel(new FakeHost(), _ => tcs.Task);
+        var groups = ThreeGroups();
+        vm.SetPreviewResult(true, null, groups);
+        groups[0].IsSelected = false;
+        groups[1].IsSelected = false;
+
+        vm.SetCleaned(true, 0L);
+        Assert.Equal(CleanPhase.Cleaned, vm.Phase);
+        Assert.Equal("Đã dọn xong", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+        Assert.Equal("", vm.UnsizedText);
+
+        tcs.SetResult();
+        Assert.Equal("Đã dọn xong", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+        Assert.Equal("", vm.UnsizedText);
+
+        var failGroups = ThreeGroups();
+        vm.SetPreviewResult(true, null, failGroups);
+        failGroups[0].IsSelected = false;
+        failGroups[1].IsSelected = false;
+        vm.SetCleaned(false, 0L);
+        Assert.Equal(CleanPhase.CleanFailed, vm.Phase);
+        Assert.Equal("Dọn chưa hoàn tất", vm.HeadlineText);
+        Assert.Equal("", vm.HeadlineSize);
+        Assert.Equal("", vm.UnsizedText);
+    }
+
+    [Fact]
+    public void MixedCleanupKeepsUnsizedNoteAfterRelease()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var tcs = new TaskCompletionSource();
+        var vm = new OverviewViewModel(new FakeHost(), _ => tcs.Task);
+        vm.SetPreviewResult(true, null, ThreeGroups());
+
+        vm.SetCleaned(true, 3L * GB);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("3,00 GB", vm.HeadlineSize);
+        Assert.Equal("và 1 nhóm không đo được dung lượng", vm.UnsizedText);
+
+        tcs.SetResult();
+        Assert.False(vm.HasGroups);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("3,00 GB", vm.HeadlineSize);
+        Assert.Equal("và 1 nhóm không đo được dung lượng", vm.UnsizedText);
+
+        vm.SetPreviewResult(true, null, ThreeGroups());
+        vm.SetCleaned(false, 1L * GB);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("1,00 GB", vm.HeadlineSize);
+        Assert.Equal("và 1 nhóm không đo được dung lượng", vm.UnsizedText);
+
+        vm.BeginRun(ToolCommand.Clean);
+        Assert.Equal("", vm.UnsizedText);
+    }
+
+    [Fact]
+    public void UnownedCleanupWithZeroBytesShowsZero()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var vm = new OverviewViewModel(new FakeHost(), _ => Task.CompletedTask);
+        var groups = ThreeGroups();
+        vm.SetPreviewResult(true, null, groups);
+        groups[2].IsSelected = false;
+
+        vm.SetCleaned(true, 0L);
+        Assert.Equal("Đã lấy lại", vm.HeadlineText);
+        Assert.Equal("0 B", vm.HeadlineSize);
+        Assert.Equal("", vm.UnsizedText);
+    }
 
     [Fact]
     public void StepTwoNeedsAtLeastOneCheckedGroup()
@@ -227,7 +514,7 @@ public class OverviewViewModelTests
         groups[1].IsSelected = true;
         Assert.True(vm.CleanCommand.CanExecute(null));
         Assert.Equal(new[] { groups[1].Id }, vm.SelectedIds);
-        Assert.Equal("Đã chọn 1/2 nhóm · khoảng 0 B", vm.SelectionText);
+        Assert.Equal("Đã chọn 1/2 nhóm", vm.SelectionText);
     }
 
     [Fact]
@@ -237,7 +524,7 @@ public class OverviewViewModelTests
         vm.SetCleanResults(new[] { new CleanResultRow("A", "x", "Đã xóa 1 KB", false), new CleanResultRow("A", "y", "Giữ lại", true) },
             new[] { ("path identity unavailable", 2L) });
         Assert.True(vm.HasResults);
-        Assert.Equal("Kết quả lần dọn gần nhất · 1/2 nhóm đã xử lý", vm.ResultsTitle);
+        Assert.Equal("Kết quả lần dọn gần nhất: 1/2 nhóm đã xử lý", vm.ResultsTitle);
         Assert.Contains("Không xác định được đường dẫn: 2 lần", vm.RetainedText);
         vm.SetPreviewResult(null);
         Assert.True(vm.HasResults);
@@ -271,7 +558,7 @@ public class OverviewViewModelTests
         Assert.False(vm.CleanCommand.CanExecute(null));
         host.Gate.Exit();
 
-        vm.LockApply();
+        vm.BeginRun(ToolCommand.Clean);
         Assert.False(vm.CleanCommand.CanExecute(null));
 
         vm.SetPreviewResult(true, null, TwoGroups());
@@ -289,14 +576,6 @@ public class OverviewViewModelTests
         vm.CleanCommand.Execute(null);
         Assert.Equal(new[] { ToolCommand.CleanApply }, host.Logged);
     }
-
-    [Theory]
-    [InlineData(0, false)]
-    [InlineData(0.1, false)]
-    [InlineData(40, true)]
-    [InlineData(100, true)]
-    public void RingArcIsEmptyOnlyNearZero(double percent, bool drawn) =>
-        Assert.Equal(drawn, OverviewViewModel.Arc(percent) != null);
 }
 
 public class StatusViewModelTests

@@ -50,7 +50,8 @@ public sealed class CleanGroup : ObservableObject
     public long SizeBytes { get; }
     public int Items { get; }
     public bool Owner { get; }
-    public string Detail => Owner ? "Dọn bằng lệnh của chính công cụ" : $"{Format.Bytes(SizeBytes)} · {Items} mục";
+    public string SizeText => Owner ? "" : Format.Bytes(SizeBytes);
+    public string ItemsText => Owner ? "Dọn bằng lệnh của chính công cụ" : $"{Items} mục";
     public bool IsSelected { get => isSelected; set => Set(ref isSelected, value); }
 }
 

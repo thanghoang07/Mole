@@ -229,8 +229,12 @@ public partial class MainWindow : Window, IAppHost
             Report("Chưa chọn nhóm nào để dọn.", StatusKind.Info);
             return;
         }
+        bool hasSized = chosen.Any(g => !g.Owner);
         var bytes = chosen.Where(g => !g.Owner).Sum(g => g.SizeBytes);
-        if (!Confirm($"Dọn {chosen.Count} nhóm đã chọn (khoảng {Format.Bytes(bytes)})?\n\n" +
+        var header = hasSized
+            ? $"Dọn {chosen.Count} nhóm đã chọn (khoảng {Format.Bytes(bytes)})?\n\n"
+            : $"Dọn {chosen.Count} nhóm đã chọn (chưa ước tính được dung lượng)?\n\n";
+        if (!Confirm(header +
                      "Mole sẽ quét lại và kiểm tra an toàn từng mục trước khi xóa. Nhóm không chọn được giữ nguyên.")) return;
 
         var file = Path.Combine(Path.GetTempPath(), $"dondia-clean-{Guid.NewGuid():N}.json");
@@ -248,14 +252,20 @@ public partial class MainWindow : Window, IAppHost
         if (!gate.TryEnter(ToolCommand.IsCancellable(command), lockNavigation: true)) return;
 
         var pageCommand = Current.Command;
-        overview.LockApply();
+        bool staysOnPage = command is ToolCommand.Clean or ToolCommand.CleanApply;
+        overview.BeginRun(command);
         SummaryBanner.Visibility = Hidden;
-        showingLogOverlay = true;
+        showingLogOverlay = !staysOnPage;
         pageLogs[pageCommand] = "";
         ShowActiveToolView();
 
         Log.Text = "Đang khởi động công cụ…" + Environment.NewLine;
-        Report("Đang chạy…", StatusKind.Busy);
+        Report(command switch
+        {
+            ToolCommand.Clean => "Đang quét…",
+            ToolCommand.CleanApply => "Đang dọn…",
+            _ => "Đang chạy…"
+        }, StatusKind.Busy);
 
         try
         {
@@ -266,13 +276,18 @@ public partial class MainWindow : Window, IAppHost
             var errors = await MoleProcess.PumpAsync(process, line =>
             {
                 if (line.StartsWith("===RESULT===", StringComparison.Ordinal)) { resultLine = line; return; }
-                Log.AppendText(MoleProcess.StripAnsi(line) + Environment.NewLine);
+                var cleanLine = MoleProcess.StripAnsi(line);
+                Log.AppendText(cleanLine + Environment.NewLine);
                 Log.ScrollToEnd();
+                if (staysOnPage && CliOutcome.StepName(cleanLine) is { } step)
+                    Report(command == ToolCommand.Clean ? $"Đang quét: {step}" : $"Đang dọn: {step}", StatusKind.Busy);
             });
             if (!string.IsNullOrWhiteSpace(errors)) Log.AppendText(errors);
 
             if (gate.Stopped)
             {
+                if (command == ToolCommand.Clean) overview.SetCancelled();
+                else if (command == ToolCommand.CleanApply) overview.SetCleaned(false, null);
                 Report("Đã hủy tác vụ.", StatusKind.Info);
                 return;
             }
@@ -285,48 +300,53 @@ public partial class MainWindow : Window, IAppHost
                 ok &= CliOutcome.PreviewSucceeded(Log.Text + Environment.NewLine + resultLine);
                 var totals = CliOutcome.ExtractCleanTotals(Log.Text);
                 if (command == ToolCommand.Clean)
-                {
                     overview.SetPreviewResult(ok, totals, ok ? CliOutcome.CleanGroups(resultLine) : null);
-                    // A successful preview goes back to the page, where its groups are chosen.
-                    if (ok && overview.HasGroups)
-                    {
-                        showingLogOverlay = false;
-                        ShowActiveToolView();
-                    }
-                }
 
-                var summaryLine = totals != null ? $"Có thể giải phóng {totals}." : CliOutcome.ExtractSummaryLine(Log.Text);
-                ShowSummary(
-                    ok ? "Quét xem trước hoàn tất (chưa thay đổi hệ thống)" : "Quét xem trước chưa hoàn tất",
-                    ok ? (string.IsNullOrWhiteSpace(summaryLine) ? "Kiểm tra nhật ký chi tiết ở dưới rồi nhấn Bước 2 nếu muốn thực thi." : summaryLine)
-                       : "Có cảnh báo hoặc lỗi xảy ra trong quá trình quét. Xem nhật ký bên dưới.",
-                    isError: !ok);
+                if (!ok)
+                {
+                    ShowSummary(
+                        "Quét xem trước chưa hoàn tất",
+                        "Có cảnh báo hoặc lỗi xảy ra trong quá trình quét. Mở nhật ký để xem lỗi.",
+                        isError: true);
+                }
             }
             else if (command == ToolCommand.CleanApply)
             {
                 ok &= CliOutcome.CleanupSucceeded(Log.Text + Environment.NewLine + resultLine);
-                overview.SetPreviewResult(null); // the groups described the previous preview
+                var freedBytes = CliOutcome.FreedBytes(resultLine);
                 overview.SetCleanResults(CliOutcome.ReconcileClean(pendingCleanSelection, CliOutcome.CleanGroups(resultLine)),
                     CliOutcome.Retained(resultLine));
-                if (overview.HasResults)
+                overview.SetCleaned(ok, freedBytes);
+                if (!ok)
                 {
-                    showingLogOverlay = false;
-                    ShowActiveToolView();
+                    ShowSummary(
+                        "Dọn chưa hoàn tất",
+                        "Một số mục gặp lỗi. Mở nhật ký để xem lỗi.",
+                        isError: true);
                 }
-                overview.RefreshDisk();
-                var removed = CliOutcome.ExtractCleanTotals(Log.Text);
-                ShowSummary(
-                    ok ? "Dọn dẹp hoàn tất" : "Dọn dẹp chưa hoàn tất",
-                    ok ? (removed != null ? $"Đã giải phóng {removed}. " : "") + "Dung lượng ổ đĩa đã được làm mới. Xem chi tiết các mục đã xử lý trong nhật ký." : "Một số mục gặp lỗi. Xem chi tiết bên dưới.",
-                    isError: !ok);
             }
 
             Report(ok ? "Đã hoàn tất." : "Chưa hoàn tất. Xem chi tiết trong nhật ký.", ok ? StatusKind.Success : StatusKind.Error);
         }
         catch (Exception ex)
         {
-            if (!gate.Stopped)
+            if (gate.Stopped)
             {
+                if (command == ToolCommand.Clean) overview.SetCancelled();
+                else if (command == ToolCommand.CleanApply) overview.SetCleaned(false, null);
+            }
+            else
+            {
+                if (command == ToolCommand.Clean)
+                {
+                    overview.SetPreviewResult(false);
+                    ShowSummary("Quét xem trước chưa hoàn tất", ex.Message, isError: true);
+                }
+                else if (command == ToolCommand.CleanApply)
+                {
+                    overview.SetCleaned(false, null);
+                    ShowSummary("Dọn chưa hoàn tất", ex.Message, isError: true);
+                }
                 Report("Không thể hoàn tất.", StatusKind.Error);
                 Log.AppendText(ex.Message + Environment.NewLine);
             }

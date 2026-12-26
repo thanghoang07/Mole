@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -121,6 +122,145 @@ public class ViewSmokeTests
             window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             if (snapshotDir != null) Snapshot(view, Path.Combine(snapshotDir, view.GetType().Name + ".png"));
             window.Close();
+        }
+    });
+
+    [Fact]
+    public void DiskBarRendersAt640And880() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("C:", 238L * gb, 37L * gb);
+        var segments = new[]
+        {
+            new DiskSegment("Bộ nhớ đệm trình duyệt", (long)(1.20 * gb), Selected: true),
+            new DiskSegment("Công cụ lập trình", (long)(0.90 * gb), Selected: true),
+            new DiskSegment("Tệp tạm hệ thống", (long)(0.60 * gb), Selected: false),
+            new DiskSegment("Nhật ký và báo cáo lỗi", (long)(0.45 * gb), Selected: true),
+            new DiskSegment("Khác", (long)(0.12 * gb), Selected: true),
+        };
+
+        foreach (var width in new[] { 640, 880 })
+        {
+            var bar = new DiskBar { Drive = drive, Segments = segments };
+            var host = new Border { Background = Palette.Canvas, Width = width, Child = bar };
+            var window = new Window
+            {
+                Content = host,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStyle = WindowStyle.None,
+                Left = -20000
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Assert.Equal(width, bar.ActualWidth);
+                Assert.Equal(72, bar.ActualHeight);
+                if (snapshotDir != null)
+                {
+                    Directory.CreateDirectory(snapshotDir);
+                    Snapshot(host, Path.Combine(snapshotDir, $"DiskBar-{width}.png"));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    });
+
+    [Fact]
+    public void OverviewPageRendersStatesAt880And680() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("C:", 238L * gb, 37L * gb);
+
+        CleanGroup[] SampleGroups() => new[]
+        {
+            new CleanGroup("Bộ nhớ đệm trình duyệt > Bộ nhớ đệm Chrome", "Bộ nhớ đệm trình duyệt", "Bộ nhớ đệm Chrome", (long)Math.Round(1.20 * gb), 133, false),
+            new CleanGroup("Công cụ lập trình > Bộ nhớ đệm pip và gói Python", "Công cụ lập trình", "Bộ nhớ đệm pip và gói Python", (long)Math.Round(0.90 * gb), 42, false),
+            new CleanGroup("Công cụ lập trình > npm cache", "Công cụ lập trình", "npm cache", 0, 0, true),
+        };
+
+        var states = new (string Name, Func<OverviewViewModel> Build)[]
+        {
+            ("NotScanned", () => new OverviewViewModel(new FakeHost()) { Drive = drive }),
+            ("Ready-Partial", () =>
+            {
+                var vm = new OverviewViewModel(new FakeHost()) { Drive = drive };
+                var groups = SampleGroups();
+                vm.SetPreviewResult(true, null, groups);
+                groups[1].IsSelected = false;
+                return vm;
+            }),
+            ("Ready-None", () =>
+            {
+                var vm = new OverviewViewModel(new FakeHost()) { Drive = drive };
+                vm.SetPreviewResult(true, null, SampleGroups());
+                vm.SelectNoneCommand.Execute(null);
+                return vm;
+            }),
+            ("Cleaned", () =>
+            {
+                var vm = new OverviewViewModel(new FakeHost(), _ => Task.CompletedTask) { Drive = drive };
+                vm.SetPreviewResult(true, null, SampleGroups());
+                vm.SetCleanResults(
+                    new[]
+                    {
+                        new CleanResultRow("Bộ nhớ đệm trình duyệt", "Bộ nhớ đệm Chrome", "Đã xóa 1,20 GB", false),
+                        new CleanResultRow("Công cụ lập trình", "Bộ nhớ đệm pip và gói Python", "Đã xóa 921,6 MB", false),
+                        new CleanResultRow("Công cụ lập trình", "npm cache", "Đã chạy lệnh dọn của công cụ", false),
+                    },
+                    new[] { ("path identity unavailable", 1L) });
+                vm.SetCleaned(true, (long)Math.Round(2.10 * gb));
+                vm.Drive = new DriveSpace("C:", 238L * gb, 39L * gb);
+                return vm;
+            }),
+        };
+
+        var sizes = new[] { (Width: 880, Height: 640), (Width: 680, Height: 480) };
+        foreach (var (name, build) in states)
+        {
+            foreach (var (width, height) in sizes)
+            {
+                var view = new OverviewPage { DataContext = build() };
+                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var window = new Window
+                {
+                    Content = host,
+                    Width = width,
+                    Height = height,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    Left = -20000
+                };
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(width, host.ActualWidth);
+                    Assert.Equal(height, host.ActualHeight);
+                    if (snapshotDir != null)
+                    {
+                        Directory.CreateDirectory(snapshotDir);
+                        Snapshot(host, Path.Combine(snapshotDir, $"OverviewPage-{name}-{width}x{height}.png"));
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
         }
     });
 

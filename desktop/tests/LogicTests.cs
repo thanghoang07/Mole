@@ -52,10 +52,28 @@ public class CliOutcomeTests
     }
 
     [Theory]
-    [InlineData("Dry run complete - no changes made\nPotential space: 1.87GB | Items: 133\nFree space: 223GB", "1.87GB · 133 mục")]
-    [InlineData("Cleanup complete\n  Removed: 512MB | Items: 7", "512MB · 7 mục")]
+    [InlineData("Dry run complete - no changes made\nPotential space: 1.87GB | Items: 133\nFree space: 223GB", "1.87GB, 133 mục")]
+    [InlineData("Cleanup complete\n  Removed: 512MB | Items: 7", "512MB, 7 mục")]
     [InlineData("Dry run complete - no changes made\nNo significant reclaimable space detected.", null)]
     public void CleanTotals(string log, string? expected) => Assert.Equal(expected, CliOutcome.ExtractCleanTotals(log));
+
+    [Theory]
+    [InlineData("===RESULT==={\"schema_version\":1,\"status\":\"complete\",\"dry_run\":false,\"summary\":{\"size_bytes\":3221225472}}", 3221225472L)]
+    [InlineData("===RESULT==={\"schema_version\":1,\"status\":\"complete\",\"summary\":{}}", null)]
+    [InlineData("===RESULT==={\"schema_version\":1,\"status\":\"complete\"}", null)]
+    [InlineData("===RESULT==={\"schema_version\":1,\"summary\":{\"size_bytes\":\"3221225472\"}}", null)]
+    [InlineData("===RESULT==={", null)]
+    [InlineData("", null)]
+    public void FreedBytes(string resultLine, long? expected) => Assert.Equal(expected, CliOutcome.FreedBytes(resultLine));
+
+    [Theory]
+    [InlineData("➤ Developer tools", "Developer tools")]
+    [InlineData("  ➤ Browser caches  ", "Browser caches")]
+    [InlineData("\x1b[36m➤ System logs\x1b[0m", "System logs")]
+    [InlineData("➤   ", null)]
+    [InlineData("  ○ pip cache", null)]
+    [InlineData("", null)]
+    public void StepName(string line, string? expected) => Assert.Equal(expected, CliOutcome.StepName(line));
 }
 
 public class UninstallCatalogTests
@@ -383,8 +401,11 @@ public class StructuredOutcomeTests
         var groups = CliOutcome.CleanGroups(line);
         Assert.Equal(2, groups.Count);
         Assert.Equal("User essentials > Error reports", groups[0].Id);
-        Assert.Equal("2 KB · 3 mục", groups[0].Detail);
+        Assert.Equal("2 KB", groups[0].SizeText);
+        Assert.Equal("3 mục", groups[0].ItemsText);
         Assert.True(groups[1].Owner);
+        Assert.Equal("", groups[1].SizeText);
+        Assert.Equal("Dọn bằng lệnh của chính công cụ", groups[1].ItemsText);
         Assert.All(groups, g => Assert.True(g.IsSelected));
         Assert.Empty(CliOutcome.CleanGroups("===RESULT==={"));
         Assert.Empty(CliOutcome.CleanGroups(""));

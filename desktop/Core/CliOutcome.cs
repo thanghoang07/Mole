@@ -127,11 +127,45 @@ internal static class CliOutcome
         }).ToList();
     }
 
-    /// <summary>"1.87GB · 133 mục" from clean's summary block, or null when it printed no totals.</summary>
+    /// <summary>summary.size_bytes from a result line, or null when absent or unreadable.</summary>
+    public static long? FreedBytes(string resultLine)
+    {
+        const string marker = "===RESULT===";
+        if (string.IsNullOrEmpty(resultLine) || !resultLine.StartsWith(marker, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(resultLine.Substring(marker.Length));
+            if (document.RootElement.TryObject("summary", out var summary)
+                && summary.TryGetProperty("size_bytes", out var value)
+                && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt64(out var bytes)
+                && bytes >= 0)
+            {
+                return bytes;
+            }
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>"➤ Developer tools" -> "Developer tools", or null for any other line.</summary>
+    public static string? StepName(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return null;
+        var trimmed = MoleProcess.StripAnsi(line).Trim();
+        if (!trimmed.StartsWith(LogView.SectionMarker)) return null;
+        var name = trimmed.Substring(1).Trim();
+        return name.Length > 0 ? name : null;
+    }
+
+    /// <summary>"1.87GB, 133 mục" from clean's summary block, or null when it printed no totals.</summary>
     public static string? ExtractCleanTotals(string log)
     {
         var match = Totals.Matches(log).LastOrDefault();
-        return match == null ? null : $"{match.Groups["size"].Value} · {match.Groups["items"].Value} mục";
+        return match == null ? null : $"{match.Groups["size"].Value}, {match.Groups["items"].Value} mục";
     }
 
     /// <summary>The last line that reads like a size or completion summary, for the result banner.</summary>

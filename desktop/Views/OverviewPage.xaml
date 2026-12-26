@@ -1,205 +1,236 @@
 <UserControl x:Class="DonDia.Views.OverviewPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="760" HorizontalAlignment="Center" Margin="0,8,0,12">
-            <!-- Hero Ring Card -->
-            <Border Style="{StaticResource HubCard}" CornerRadius="16" Padding="28,26" Margin="0,0,0,16">
-                <StackPanel HorizontalAlignment="Center">
-                    <!-- Circular Storage Ring -->
-                    <Grid Width="170" Height="170" HorizontalAlignment="Center">
-                        <Ellipse Width="154" Height="154" Stroke="{StaticResource Gray200}" StrokeThickness="12" Fill="Transparent"/>
-                        <Path Data="{Binding Ring}" Stroke="{Binding RingBrush}" StrokeThickness="12"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent"/>
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock Text="{Binding PercentText}" FontSize="32" FontWeight="Bold" Foreground="{Binding PercentBrush}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="{Binding DriveName}" FontSize="12" Foreground="{StaticResource Slate500}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DonDia">
+    <UserControl.Resources>
+        <Style x:Key="FlatGroupItem" TargetType="GroupItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupItem">
+                        <StackPanel>
+                            <ContentPresenter/>
+                            <ItemsPresenter/>
                         </StackPanel>
-                    </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,4,0,16">
+            <!-- Headline -->
+            <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <TextBlock Text="{Binding HeadlineText}" FontSize="20" FontWeight="SemiBold"
+                           Foreground="{StaticResource Ink}" VerticalAlignment="Bottom"
+                           TextWrapping="Wrap" Margin="0,0,10,3"/>
+                <TextBlock Text="{Binding HeadlineSize}" VerticalAlignment="Bottom" Margin="0,0,0,-2">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource SizeHero}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HeadlineSize}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </WrapPanel>
 
-                    <!-- Hero Headline & Subtitle -->
-                    <TextBlock Text="Hệ thống sẵn sàng dọn dẹp" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Slate900}"
-                               HorizontalAlignment="Center" Margin="0,16,0,4"/>
-                    <TextBlock Text="{Binding DiskInfo}" FontSize="13" Foreground="{StaticResource Slate500}"
-                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+            <!-- Drive capacity header -->
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                    <!-- Big Pill Action Buttons -->
-                    <WrapPanel HorizontalAlignment="Center" Margin="0,20,0,4">
-                        <Button Command="{Binding ScanCommand}" Content="Quét thông minh (Xem trước)"
-                                Style="{StaticResource PrimaryBtn}" Height="42" Padding="24,0" FontSize="13.5"/>
-                        <Button Command="{Binding CleanCommand}" Content="Bước 2 · Dọn dẹp…"
-                                Style="{StaticResource DangerBtn}" Height="42" Padding="20,0" FontSize="13.5"/>
-                        <Button Command="{Binding ProtectCommand}" Content="Đường dẫn bảo vệ"
-                                Style="{StaticResource SecondaryBtn}" Height="42" Padding="18,0"/>
-                        <Button Command="{Binding RefreshDiskCommand}" Content="&#xE72C;" AutomationProperties.Name="Làm mới dung lượng ổ đĩa" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                ToolTip="Làm mới dung lượng ổ đĩa" Style="{StaticResource SecondaryBtn}" Height="42" Width="42" Padding="0" Margin="0"/>
-                    </WrapPanel>
-                    <TextBlock Text="{Binding StepHint}"
-                               FontSize="11.5" Foreground="{StaticResource Slate400}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                <TextBlock Grid.Column="0" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}"
+                           TextTrimming="CharacterEllipsis" Margin="0,0,12,0" VerticalAlignment="Center"
+                           ToolTip="{Binding DriveUsedTooltip}">
+                    <Run Text="{Binding DriveUsedPrefix, Mode=OneWay}"/><Run Text="{Binding DriveUsedSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
+                </TextBlock>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding HasDrive, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Sắp đầy" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
+                               VerticalAlignment="Center" Margin="0,0,10,0"
+                               Visibility="{Binding IsNearlyFull, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" VerticalAlignment="Center">
+                        <Run Text="{Binding DriveFreeSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/><Run Text=" trống / "/><Run Text="{Binding DriveTotalSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
+                    </TextBlock>
                 </StackPanel>
-            </Border>
+            </Grid>
+
+            <!-- Two-tier drive bar -->
+            <local:DiskBar Drive="{Binding Drive}"
+                           Segments="{Binding Segments}"
+                           IsReleased="{Binding IsReleased}"
+                           Margin="0,0,0,6"/>
+
+            <!-- Unsized (Owner) groups note -->
+            <TextBlock Text="{Binding UnsizedText}" Margin="0,0,0,12" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding UnsizedText}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
 
             <!-- Previewed groups: step 2 cleans only the checked ones -->
-            <Border Style="{StaticResource HubCard}" Padding="16,14" Margin="0,0,0,16"
-                    Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Chọn nhóm cần dọn" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Slate900}"/>
-                            <TextBlock Text="{Binding SelectionText}" FontSize="12" Foreground="{StaticResource Slate500}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Command="{Binding SelectAllCommand}" Content="Chọn tất cả" Style="{StaticResource SmallBtn}" Margin="0,0,6,0"/>
-                            <Button Command="{Binding SelectNoneCommand}" Content="Bỏ chọn" Style="{StaticResource SmallBtn}" Margin="0,0,6,0"/>
-                            <Button Command="{Binding ShowLogCommand}" Content="Nhật ký" Style="{StaticResource SmallBtn}"/>
-                        </StackPanel>
-                    </Grid>
+            <StackPanel Margin="0,8,0,0" Visibility="{Binding HasGroups, Converter={StaticResource BoolToVis}}">
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Chọn nhóm cần dọn" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{StaticResource Ink}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding SelectAllCommand}" Content="Chọn tất cả" Style="{StaticResource SmallBtn}" Margin="0,0,6,0"/>
+                        <Button Command="{Binding SelectNoneCommand}" Content="Bỏ chọn" Style="{StaticResource SmallBtn}" Margin="0"/>
+                    </StackPanel>
+                </Grid>
+
+                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,0">
                     <ItemsControl ItemsSource="{Binding GroupsView}" IsTabStop="False">
                         <ItemsControl.GroupStyle>
-                            <GroupStyle>
+                            <GroupStyle ContainerStyle="{StaticResource FlatGroupItem}">
                                 <GroupStyle.HeaderTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource Slate500}" Margin="0,10,0,4"/>
+                                        <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,6">
+                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource InkSoft}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Name}"/>
+                                        </Border>
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
                         </ItemsControl.GroupStyle>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="4,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Label}"
-                                              AutomationProperties.Name="{Binding Label}" Foreground="{StaticResource Slate800}"
-                                              VerticalContentAlignment="Center"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding Detail}" FontSize="12"
-                                               Foreground="{StaticResource Slate500}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                                </Grid>
+                                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,9">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}"
+                                                  IsEnabled="{Binding DataContext.CanSelectGroups, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                  AutomationProperties.Name="{Binding Label}"
+                                                  Foreground="{StaticResource Ink}"
+                                                  FontSize="13"
+                                                  HorizontalAlignment="Stretch"
+                                                  HorizontalContentAlignment="Stretch"
+                                                  VerticalContentAlignment="Center"
+                                                  Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" VerticalAlignment="Center"/>
+                                        </CheckBox>
+                                        <TextBlock Grid.Column="1" Text="{Binding ItemsText}" Style="{StaticResource Caption}"
+                                                   VerticalAlignment="Center" ToolTip="{Binding ItemsText}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center"
+                                                   TextAlignment="Right" MinWidth="76" Margin="14,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource SizeText}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SizeText}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="Bước 2 quét lại và kiểm tra an toàn từng mục trước khi xóa. Nhóm bỏ chọn, hoặc nhóm mới xuất hiện sau lần xem trước, đều được giữ nguyên."
-                               FontSize="11.5" Foreground="{StaticResource Slate400}" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                </StackPanel>
-            </Border>
+                </Border>
+
+                <TextBlock Text="Mole quét lại và kiểm tra từng mục trước khi xóa. Nhóm bỏ chọn được giữ nguyên."
+                           Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            </StackPanel>
 
             <!-- Step 2 outcome per chosen group, against what the preview expected -->
-            <Border Style="{StaticResource HubCard}" Padding="16,14" Margin="0,0,0,16"
-                    Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding ResultsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Slate900}" VerticalAlignment="Center"/>
-                        <Button Grid.Column="1" Command="{Binding ShowLogCommand}" Content="Nhật ký" Style="{StaticResource SmallBtn}"/>
-                    </Grid>
+            <StackPanel Margin="0,8,0,0" Visibility="{Binding HasResults, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding ResultsTitle}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{StaticResource Ink}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+
+                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,0">
                     <ItemsControl ItemsSource="{Binding ResultsView}" IsTabStop="False">
                         <ItemsControl.GroupStyle>
-                            <GroupStyle>
+                            <GroupStyle ContainerStyle="{StaticResource FlatGroupItem}">
                                 <GroupStyle.HeaderTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource Slate500}" Margin="0,10,0,4"/>
+                                        <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,6">
+                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource InkSoft}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Name}"/>
+                                        </Border>
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
                         </ItemsControl.GroupStyle>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="4,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Label}" Foreground="{StaticResource Slate800}" VerticalAlignment="Center"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="{StaticResource Emerald700}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Kept}" Value="True">
-                                                        <Setter Property="Foreground" Value="{StaticResource Amber700}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Grid>
+                                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,9">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{StaticResource BodyText}"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"
+                                                   VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   MaxWidth="360" ToolTip="{Binding Text}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource Action}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Kept}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource InkSoft}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="Lý do một số mục được giữ lại:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Slate500}" Margin="0,10,0,2">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding RetainedText}" Value="">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <TextBlock Text="{Binding RetainedText}" FontSize="12" Foreground="{StaticResource Slate500}" TextWrapping="Wrap"/>
-                </StackPanel>
-            </Border>
+                </Border>
 
-            <!-- 3 Storage Breakdown Stat Cards -->
-            <Grid Margin="0,0,0,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource HubCard}" Grid.Column="0" Padding="16,14" Margin="0,0,7,0">
-                    <StackPanel>
-                        <TextBlock Text="Còn trống" FontSize="12" Foreground="{StaticResource Slate500}"/>
-                        <TextBlock Text="{Binding FreeText}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Emerald600}" Margin="0,4,0,0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource HubCard}" Grid.Column="1" Padding="16,14" Margin="4,0">
-                    <StackPanel>
-                        <TextBlock Text="Đã sử dụng" FontSize="12" Foreground="{StaticResource Slate500}"/>
-                        <TextBlock Text="{Binding UsedText}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Slate800}" Margin="0,4,0,0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource HubCard}" Grid.Column="2" Padding="16,14" Margin="7,0,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Tổng dung lượng" FontSize="12" Foreground="{StaticResource Slate500}"/>
-                        <TextBlock Text="{Binding TotalText}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Slate900}" Margin="0,4,0,0"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <!-- Safety Assurance Strip -->
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource HubCard}" Grid.Column="0" Padding="14,12" Margin="0,0,7,0">
-                    <StackPanel>
-                        <TextBlock Text="Bảo vệ dữ liệu tuyệt đối" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Slate900}"/>
-                        <TextBlock Text="Tự động bỏ qua tệp hệ thống, dữ liệu đăng nhập, game và danh sách bảo vệ riêng của bạn."
-                                   FontSize="11.5" Foreground="{StaticResource Slate500}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource HubCard}" Grid.Column="1" Padding="14,12" Margin="7,0,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Minh bạch từng thao tác" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Slate900}"/>
-                        <TextBlock Text="Mọi mục đã xử lý đều được ghi vào nhật ký hệ thống và có thể đối chiếu lại ở mục Lịch sử."
-                                   FontSize="11.5" Foreground="{StaticResource Slate500}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
+                <TextBlock Text="Lý do một số mục được giữ lại:" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{StaticResource InkSoft}" Margin="0,10,0,2">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RetainedText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding RetainedText}" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RetainedText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
