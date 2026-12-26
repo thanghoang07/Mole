@@ -2,6 +2,42 @@
 
 This is the handoff record for the `windows` branch of `tw93/Mole`, not the paid Windows app or the macOS CLI. Read [AGENTS.md](../AGENTS.md) and the area rules in `.claude/rules/` for current policy and [development pitfalls](development-pitfalls.md) for reusable lessons. Git history retains individual edits; this file records completed batches and their delivery boundaries. Recheck live state before resuming work.
 
+## 2026-12-26 Status hardware capacity
+
+[CLI-SYNC-42](../SYNC.md) and [I-45](incidents.md#incidents) cover recovery from a partial refresh. With simulated readings on V1.48.0-windows and `8855fdeb`, the header still showed 512 GB after the 128 GB system drive returned. The collector regression, Go suite, race tests and Windows lint passed on macOS. Both Windows architectures cross-built. Native collection was not exercised locally.
+
+## 2026-12-26 Analyze Recycle Bin confirmation
+
+[CLI-SYNC-40](../SYNC.md) and [I-44](incidents.md#incidents) cover the confirmation in both lists. At 80 columns the pinned Bubble Tea renderer cut the instructions to "Press En" after a 43-character name on V1.48.0-windows and `ad44dddb`. The renderer checks, Go suite and race tests passed on macOS with the fix. The commands and Analyze tests cross-compiled for Windows amd64 and arm64. Native console behavior and release delivery remain unverified.
+
+## 2026-12-25 Status disk rates
+
+[CLI-SYNC-41](../SYNC.md) and [I-43](incidents.md#incidents) track the change to per-volume deltas. With simulated drive counters, the collector from V1.48.0-windows and `4a2e2b93` reported 8,193 MiB/s for a 1 MiB/s read when a volume appeared. The regression, full Go suite and race tests passed on macOS with the fix. Both Windows amd64 and arm64 cross-builds passed. Native drive changes and release delivery remain unverified.
+
+## 2026-12-14 Literal paths in Analyze
+
+`5a41cad7` (CLI-SYNC-19, I-42) passes a path after `--` through both launcher forms. The router at `6a48f897` matches V1.48.0-windows byte for byte. Both launcher tests failed there and passed with the fix on macOS using PowerShell 7.7.1. All 37 focused Pester cases passed with a stand-in for the four ComSpec exit-code checks. The Go suite and Windows amd64 cross-build passed. Windows PowerShell 5.1, native install tests, real PC checks and release delivery remain unverified.
+
+## 2026-12-14 History after log rotation
+
+`40b7e61c` (CLI-SYNC-13, I-41) keeps earlier operations and session counts visible after rotation. Both missing-history tests failed on V1.48.0-windows and `a991414b`. All nine reader tests passed on macOS with PowerShell 7.7.1 and Pester 5.7.1, including a locked archive. A writer run past 5 MiB retained both sessions. Text and JSON checks, the Go suite and the Windows amd64 cross-build passed. Windows host tests and release delivery remain unverified.
+
+## 2026-12-14 Analyze Recycle Bin results
+
+`82295e0d` (CLI-SYNC-40, I-40) keeps refusals and partial results visible through the automatic rescan. The Go view tests failed on V1.48.0-windows and `421738ef` and passed with the fix. The full Go suite and Analyze race tests passed on macOS, as did the Windows amd64 cross-build, Analyze test compilation, vet and lint. The tests simulated results. Native Windows execution and release verification remain open.
+
+## 2026-12-14 Analyze directory cache
+
+`9f734433` (CLI-SYNC-40, I-39) checks the scanned folder on re-entry and Back. Replacing it drops stale rows and progress. A timestamp change alone keeps the parent selection during refresh. The Go tests reproduced both cases on `616189a1`. The Go suite, Analyze race suite and 16 shuffled navigation race runs passed on macOS. Windows amd64 cross-build, test compilation, vet and lint passed. Native Windows execution and release verification remain open.
+
+## 2026-12-13 Analyze listing changes
+
+`59b609d8` (CLI-SYNC-40, I-37 and I-38) clears selections on navigation, checks the displayed target set again on confirmation and discards stale rows after a failed scan. The Go regressions reproduced the previous behavior on `5633e124`. The Go suite and eight focused race runs passed on macOS. Windows amd64 build, vet, Analyze test compilation and lint passed. The tests inspect commands without executing them. Native Windows execution and release verification remain open.
+
+## 2026-12-13 Folded directory counts
+
+`41a0376c` (CLI-SYNC-39, I-36) counts files during the folded size walk. The JSON regression reported two files and four bytes before the fix and four files and four bytes afterwards. The Go suite and targeted race tests passed on macOS. Windows amd64 vet, build and Analyze test compilation passed. Native Windows execution, including the NTFS hard link assertions, and release verification remain open.
+
 ## 2026-12-05: Pre-release audit, desktop-app safety sync and uninstall cache fingerprint
 
 Commits on `windows`: `d8d5638f` (PR #2243, CLI-SYNC-36 pre-release audit hardening and cross-CLI parity), `881433ff` (PR #2248, CLI-SYNC-37 uv hardlink safety, fixed-drive and structural markers for moved Cargo/rustup homes, Zed/Trae TypeScript guards), `f0a00707` (PR #2250, CLI-SYNC-38 / I-34 `app_scan_cache_v8.json` registry-subkey fingerprint) and `ebb2351f` (I-34 incident record).

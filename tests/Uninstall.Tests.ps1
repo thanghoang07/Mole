@@ -1272,7 +1272,30 @@ Describe 'Store display sizes without deletion authority' {
 
     It 'does not turn a failed child enumeration into a complete size' {
         $folder = New-TestFolder 'unreadable-package'
-        Mock Get-ChildItem { throw 'Access denied' } -ParameterFilter { $LiteralPath -eq $folder }
+        $sub = Join-Path $folder 'locked'
+        New-Item -ItemType Directory -Path $sub -Force | Out-Null
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        & icacls.exe $sub /deny "*${sid}:(RD)" | Out-Null
+        try {
+            (Get-AppxInstallSizeKB -Path $folder) | Should -BeNullOrEmpty
+        }
+        finally {
+            & icacls.exe $sub /reset | Out-Null
+        }
+    }
+
+    It 'sums nested and hidden files and returns null when a nested junction exists' {
+        $folder = New-TestFolder 'nested-package'
+        $sub = Join-Path $folder 'sub'
+        New-Item -ItemType Directory -Path $sub -Force | Out-Null
+        $hidden = Join-Path $sub '.hidden.bin'
+        [System.IO.File]::WriteAllBytes($hidden, (New-Object byte[] 2048))
+        [System.IO.File]::SetAttributes($hidden, [System.IO.FileAttributes]::Hidden)
+        (Get-AppxInstallSizeKB -Path $folder) | Should -BeGreaterOrEqual 2
+
+        $target = New-TestFolder 'nested-junction-target'
+        $nestedLink = Join-Path $sub 'link'
+        New-Item -ItemType Junction -Path $nestedLink -Target $target | Out-Null
         (Get-AppxInstallSizeKB -Path $folder) | Should -BeNullOrEmpty
     }
 }
@@ -1308,6 +1331,19 @@ Describe 'Uninstall rendered regression' {
             [pscustomobject]@{Name='WeChat';SizeHuman='875.5MB';SizeKB=896512}))
         $selected.Count | Should -Be 1
         $selected[0].Name | Should -Be 'Clash Party'
+    }
+
+    It 'ignores Spacebar when search matches zero apps instead of throwing' {
+        Mock Clear-MoleScreen {}
+        Mock Write-Host {}
+        Mock Get-TerminalSize { @{Width=80;Height=24} }
+        Mock Read-Host { 'NoSuchAppXYZ' }
+        $script:MenuKeys = [System.Collections.Queue]::new()
+        foreach ($key in 'Oem2', 'Spacebar', 'Q') { $script:MenuKeys.Enqueue([pscustomobject]@{Key=$key; KeyChar=' '}) }
+        Mock Read-MenuKey { $script:MenuKeys.Dequeue() }
+        $selected = @(Show-AppSelectionMenu -Apps @(
+            [pscustomobject]@{Name='Clash Party';SizeHuman='683.5MB';SizeKB=699904}))
+        $selected.Count | Should -Be 0
     }
 
     It 'publishes a measured Store size without ancestor deletion access' {

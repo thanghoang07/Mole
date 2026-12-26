@@ -59,6 +59,13 @@ Describe 'Conservative cleanup targets' {
         Clear-AppCaches
         Should -Invoke Clear-DirectoryContents -Times 0 -Exactly -ParameterFilter { $Description -eq 'Adobe cache' }
     }
+    It 'Leaves VS Code caches to the Developer Tools section so a run counts them once' {
+        foreach ($dir in @("$env:APPDATA\Code\Cache", "$env:APPDATA\Code\Code Cache")) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        Clear-AppCaches
+        Should -Invoke Clear-DirectoryContents -Times 0 -Exactly -ParameterFilter { $Description -eq 'VS Code cache' }
+    }
     It 'Keeps Explorer thumbnails and icons during ordinary user cleanup' {
         Invoke-UserCleanup
         Should -Invoke Clear-UserTempFiles -Times 1 -Exactly
@@ -128,5 +135,106 @@ Describe 'Game media scope' {
             Should -Invoke Remove-SafeItems -Exactly -Times 1 -ParameterFilter { @($Paths).Count -eq 1 -and $Paths -contains "$env:USERPROFILE\Videos\Captures\game.mp4" }
         }
         finally { $env:USERPROFILE = $savedProfile; ${env:ProgramFiles(x86)} = $savedPrograms }
+    }
+}
+
+Describe 'Dev glob cleanup file-only safety' {
+    BeforeAll { . "$(Split-Path -Parent $PSScriptRoot)\lib\clean\dev.ps1" }
+    It 'Selects only files and keeps matching directories in Conda and GitHub CLI caches' {
+        $savedProfile = $env:USERPROFILE
+        $savedAppData = $env:APPDATA
+        try {
+            $env:USERPROFILE = Join-Path $TestDrive ('devhome-' + [guid]::NewGuid().ToString('N'))
+            $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+            $condaDir = Join-Path $env:USERPROFILE '.conda\pkgs'
+            $ghDir = Join-Path $env:APPDATA 'GitHub CLI'
+            $condaKeepDir = Join-Path $condaDir 'keep.tmp'
+            $ghKeepDir = Join-Path $ghDir 'keep.json'
+            New-Item -ItemType Directory -Path $condaKeepDir, $ghKeepDir -Force | Out-Null
+            $condaFile = Join-Path $condaDir 'old.tmp'
+            $ghFile = Join-Path $ghDir 'old.json'
+            Set-Content -LiteralPath $condaFile -Value 'tmp'
+            Set-Content -LiteralPath $ghFile -Value '{}'
+            (Get-Item -LiteralPath $ghFile).LastWriteTime = (Get-Date).AddDays(-30)
+            (Get-Item -LiteralPath $ghFile).CreationTime = (Get-Date).AddDays(-30)
+
+            $script:RemovedPaths = New-Object System.Collections.Generic.List[string]
+            Mock Start-Section {}
+            Mock Stop-Section {}
+            Mock Remove-SafeItems {
+                param($Paths, $Description)
+                foreach ($p in @($Paths)) { $script:RemovedPaths.Add($p) }
+            }
+
+            Clear-PythonCaches
+            Clear-GitCaches
+
+            $script:RemovedPaths | Should -Contain $condaFile
+            $script:RemovedPaths | Should -Contain $ghFile
+            $script:RemovedPaths | Should -Not -Contain $condaKeepDir
+            $script:RemovedPaths | Should -Not -Contain $ghKeepDir
+        }
+        finally {
+            $env:USERPROFILE = $savedProfile
+            $env:APPDATA = $savedAppData
+        }
+    }
+}
+
+Describe 'User temp and log dry-run deduplication' {
+    BeforeAll {
+        $repo = Split-Path -Parent $PSScriptRoot
+        . "$repo\lib\clean\user.ps1"
+        . "$repo\lib\clean\system.ps1"
+    }
+    It 'Counts %TEMP%\\*.log and MSI*.LOG only once across user and system dry-run cleanup' {
+        $savedTemp = $env:TEMP
+        $savedLocal = $env:LOCALAPPDATA
+        $savedAppData = $env:APPDATA
+        $savedDryRun = $script:MoleDryRunMode
+        $savedExport = Get-Variable -Name ExportListFile -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+        try {
+            $root = Join-Path $TestDrive ('temp-dedupe-' + [guid]::NewGuid().ToString('N'))
+            $env:LOCALAPPDATA = Join-Path $root 'Local'
+            $env:APPDATA = Join-Path $root 'Roaming'
+            $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+            New-Item -ItemType Directory -Path $env:TEMP, $env:APPDATA -Force | Out-Null
+            $tempLog = Join-Path $env:TEMP 'old.log'
+            $msiLog = Join-Path $env:TEMP 'MSI1234.LOG'
+            $roamingLog = Join-Path $env:APPDATA 'app.log'
+            foreach ($f in @($tempLog, $msiLog, $roamingLog)) {
+                Set-Content -LiteralPath $f -Value 'log-entry'
+                (Get-Item -LiteralPath $f).LastWriteTime = (Get-Date).AddDays(-45)
+                (Get-Item -LiteralPath $f).CreationTime = (Get-Date).AddDays(-45)
+            }
+
+            $script:ExportListFile = Join-Path $root 'clean-list.txt'
+            $script:MoleUserTempCleanedDays = $null
+            Set-DryRunMode -Enabled $true
+            Reset-CleanupStats
+            Mock Start-Section {}
+            Mock Stop-Section {}
+            Mock Test-IsAdmin { $true }
+            Mock Clear-WindowsLogs {}
+            Mock Clear-NvidiaDriverInstallers {}
+            Mock Clear-DeliveryOptimizationFiles {}
+            Mock Clear-ErrorReports {}
+
+            Invoke-UserCleanup -TempDaysOld 7 -LogDaysOld 7
+            Invoke-SystemCleanup
+
+            $listed = @(Get-Content -LiteralPath $script:ExportListFile | Where-Object { $_ -and -not $_.StartsWith('#') })
+            @($listed | Where-Object { $_ -eq $tempLog }).Count | Should -Be 1
+            @($listed | Where-Object { $_ -eq $msiLog }).Count | Should -Be 1
+            @($listed | Where-Object { $_ -eq $roamingLog }).Count | Should -Be 1
+        }
+        finally {
+            $env:TEMP = $savedTemp
+            $env:LOCALAPPDATA = $savedLocal
+            $env:APPDATA = $savedAppData
+            $script:MoleUserTempCleanedDays = $null
+            Set-DryRunMode -Enabled $savedDryRun
+            $script:ExportListFile = $savedExport
+        }
     }
 }

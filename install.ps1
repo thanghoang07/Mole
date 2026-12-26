@@ -477,14 +477,16 @@ function Ensure-OptionalTuiTools {
 
     foreach ($tool in $tools) {
         $destination = Join-Path $RootDir $tool.Output
+        $checksumFailure = $null
         $hadExisting = Test-Path -LiteralPath $destination
         try {
-            $binPath = Ensure-TuiBinary -Name $tool.Name -WindowsDir $RootDir -DestinationPath $destination -SourcePath $tool.Source -Version $version -Refresh:$refreshSourceTools
+            $binPath = Ensure-TuiBinary -Name $tool.Name -WindowsDir $RootDir -DestinationPath $destination -SourcePath $tool.Source -Version $version -Refresh:$refreshSourceTools -ChecksumFailure ([ref]$checksumFailure)
         }
         catch {
             Write-MoleWarning "Skipping $($tool.Name).exe after a non-fatal setup error: $_"
             $binPath = $null
         }
+        if ($checksumFailure) { throw $checksumFailure }
         if ($binPath) {
             Write-Success "Ready: $($tool.Name).exe"
         }
@@ -739,6 +741,7 @@ function Get-MoleInstallNestedFiles {
         "cmd\analyze\live_update_test.go"
         "cmd\analyze\main_other.go"
         "cmd\analyze\main_windows.go"
+        "cmd\analyze\memory_cache_test.go"
         "cmd\analyze\model.go"
         "cmd\analyze\oplog.go"
         "cmd\analyze\oplog_test.go"

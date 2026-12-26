@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // View renders the TUI.
@@ -60,6 +62,10 @@ func (m model) View() string {
 			fmt.Fprintf(&b, "  %s|%s  Total: %s", colorGray, colorReset, totalLabel)
 		}
 		fmt.Fprintf(&b, "\n\n")
+	}
+
+	if notice := m.wrappedDeleteNotice(); notice != "" {
+		fmt.Fprintf(&b, "%s%s%s\n", colorYellow, notice, colorReset)
 	}
 
 	if m.deleting {
@@ -150,6 +156,33 @@ func (m model) View() string {
 		}
 	}
 
+	viewport := m.listViewport(m.showLargeFiles)
+	var prompt string
+	if m.deleteConfirm {
+		var fits bool
+		prompt, fits = m.recyclePrompt()
+		if !fits {
+			return "ESC cancel | Resize"
+		}
+		// The prompt replaces the normal key hints. Reserve the header,
+		// filter and a blank line before it, or show the prompt alone.
+		promptRows := 1 + strings.Count(prompt, "\n")
+		rows := m.height - strings.Count(b.String(), "\n") - 1 - promptRows
+		if (m.showLargeFiles && m.largeFilter != "") || (!m.showLargeFiles && m.entryFilter != "") {
+			rows -= 2
+		}
+		if rows < 1 {
+			return prompt
+		}
+		viewport = min(viewport, rows)
+		// View has a copy, so cancelling restores the original scroll position.
+		if m.showLargeFiles {
+			m.largeOffset = adjustScrollOffset(m.largeOffset, m.largeSelected, len(m.largeFiles), viewport)
+		} else {
+			m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), viewport)
+		}
+	}
+
 	if m.showLargeFiles {
 		if m.largeFiltering || m.largeFilter != "" {
 			cursor := ""
@@ -167,7 +200,6 @@ func (m model) View() string {
 				fmt.Fprintln(&b, "  No large files found")
 			}
 		} else {
-			viewport := calculateViewport(m.height, true)
 			start := max(m.largeOffset, 0)
 			end := min(start+viewport, len(m.largeFiles))
 			maxLargeSize := maxLargeFileSize(m.largeFiles)
@@ -216,7 +248,9 @@ func (m model) View() string {
 				colorGray, len(m.entries), colorReset)
 		}
 		if len(m.entries) == 0 {
-			if !m.inOverviewMode() && m.entryFilter != "" {
+			if m.scanState == scanUnavailable && !m.inOverviewMode() {
+				fmt.Fprintf(&b, "  %s\n", m.status)
+			} else if !m.inOverviewMode() && m.entryFilter != "" {
 				fmt.Fprintf(&b, "  No matches for %q\n", m.entryFilter)
 			} else {
 				fmt.Fprintln(&b, "  Empty directory")
@@ -300,7 +334,6 @@ func (m model) View() string {
 			} else {
 				maxSize := maxDirEntrySize(m.entries)
 
-				viewport := calculateViewport(m.height, false)
 				indexWidth := max(2, len(strconv.Itoa(len(m.entries))))
 				barW := calculateBarWidth(m.width)
 				nameWidth := max(1, calculateNameWidth(m.width)-(indexWidth-2))
@@ -397,40 +430,44 @@ func (m model) View() string {
 	}
 
 	fmt.Fprintln(&b)
-	fmt.Fprintf(&b, "%s%s%s\n", colorGray, m.footerLine(), colorReset)
-	if m.deleteConfirm && m.deleteTarget != nil {
-		fmt.Fprintln(&b)
-		var deleteCount int
-		var totalDeleteSize int64
-		deleteState := scanComplete
-		if m.showLargeFiles && len(m.largeMultiSelected) > 0 {
-			deleteCount = len(m.largeMultiSelected)
-			for path := range m.largeMultiSelected {
-				for _, file := range m.largeFiles {
-					if file.Path == path {
-						totalDeleteSize += file.Size
-						break
-					}
-				}
-			}
-		} else if !m.showLargeFiles && len(m.multiSelected) > 0 {
-			deleteCount = len(m.multiSelected)
-			totalDeleteSize, deleteState = m.selectedEntryMeasurement()
-		}
-
-		if deleteCount > 1 {
-			fmt.Fprintf(&b, "%sMove to Recycle Bin:%s %d items, %s  %sPress Enter to confirm  |  ESC cancel%s\n",
-				colorRed, colorReset,
-				deleteCount, measuredSizeLabel(totalDeleteSize, deleteState),
-				colorGray, colorReset)
-		} else {
-			fmt.Fprintf(&b, "%sMove to Recycle Bin:%s %s, %s  %sPress Enter to confirm  |  ESC cancel%s\n",
-				colorRed, colorReset,
-				m.deleteTarget.Name, measuredSizeLabel(m.deleteTarget.Size, m.deleteTarget.State),
-				colorGray, colorReset)
-		}
+	if prompt != "" {
+		b.WriteString(prompt)
+	} else {
+		fmt.Fprintf(&b, "%s%s%s\n", colorGray, m.footerLine(), colorReset)
 	}
 	return b.String()
+}
+
+// Bubble Tea clips long lines and drops excess rows from the top. Only
+// accept Enter when the whole target, size and key hints fit together.
+func (m model) recyclePrompt() (string, bool) {
+	// A wide character needs two columns even on a line of its own.
+	if m.deleteTarget == nil || m.width < 2 || m.height <= 0 {
+		return "", false
+	}
+	name := m.deleteTarget.Name
+	size, state := m.deleteTarget.Size, m.deleteTarget.State
+	if m.showLargeFiles && len(m.largeMultiSelected) > 1 {
+		name = fmt.Sprintf("%d items", len(m.largeMultiSelected))
+		size = 0
+		for _, file := range m.largeFiles {
+			if m.largeMultiSelected[file.Path] {
+				size += file.Size
+			}
+		}
+	} else if !m.showLargeFiles && len(m.multiSelected) > 1 {
+		name = fmt.Sprintf("%d items", len(m.multiSelected))
+		size, state = m.selectedEntryMeasurement()
+	}
+	target := fmt.Sprintf("%sMove to Recycle Bin:%s %s, %s",
+		colorRed, colorReset, name, measuredSizeLabel(size, state))
+	keys := colorGray + "Press Enter to confirm  |  ESC cancel" + colorReset
+	prompt := target + "  " + keys
+	if displayWidth(prompt) > m.width {
+		// Preserve spaces in names and keep both key hints together when possible.
+		prompt = ansi.Hardwrap(target, m.width, true) + "\n" + ansi.Wrap(keys, m.width, "")
+	}
+	return prompt, strings.Count(prompt, "\n") < m.height
 }
 
 func (m model) writeOverviewStatus(b *strings.Builder) {
@@ -645,6 +682,39 @@ func (m model) footerLine() string {
 		footerHint{"Q/Ctrl+C Quit", 0},
 	)
 	return fitFooterHints(m.width, hints)
+}
+
+// Bubble Tea clips long lines. Wrap Windows paths and leave room for the
+// selected row even when several failures include long paths.
+func (m model) wrappedDeleteNotice() string {
+	if m.deleteNotice == "" || m.width <= 0 {
+		return m.deleteNotice
+	}
+	notice := ansi.Wrap(m.deleteNotice, m.width, "\\/")
+	if m.height > 0 {
+		lines := strings.Split(notice, "\n")
+		limit := max(1, m.height/3)
+		if len(lines) > limit {
+			lines[limit-1] = truncateMiddle(strings.Join(lines[limit-1:], " "), m.width)
+			notice = strings.Join(lines[:limit], "\n")
+		}
+	}
+	return notice
+}
+
+func (m model) listViewport(large bool) int {
+	if m.deleteNotice == "" || m.height <= 0 {
+		return calculateViewport(m.height, large)
+	}
+	height := m.height - 1 - strings.Count(m.wrappedDeleteNotice(), "\n")
+	if m.scanning {
+		height -= 3 // progress, current path and blank line
+	}
+	if (large && (m.largeFiltering || m.largeFilter != "")) || (!large && (m.entryFiltering || m.entryFilter != "")) {
+		height -= 2
+	}
+	// Both listings need the full header and footer around a notice.
+	return calculateViewport(max(1, height), false)
 }
 
 // calculateViewport returns visible rows for the current terminal height.

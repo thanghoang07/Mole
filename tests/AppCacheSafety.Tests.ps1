@@ -77,6 +77,16 @@ Describe 'Application cache boundaries' {
         Test-Path -LiteralPath $insiders | Should -BeFalse
     }
 
+    It 'Counts VS Code cache once in dry-run across Clear-AppCaches and Clear-EditorCaches' {
+        $code = New-CacheFile "$env:APPDATA\Code\Cache\entry"
+        Set-DryRunMode -Enabled $true
+        Clear-AppCaches
+        Clear-EditorCaches
+        $lines = @(Get-Content -LiteralPath $script:ExportListFile | Where-Object { $_ -like "*$env:APPDATA\Code\Cache*" })
+        $lines.Count | Should -Be 1
+        Test-Path -LiteralPath $code | Should -BeTrue
+    }
+
     It 'Cleans only the measured Vesktop disk caches and retains profile state' {
         $root = "$env:APPDATA\vesktop"
         $caches = @(foreach ($leaf in @('Cache','Code Cache','GPUCache')) { New-CacheFile "$root\sessionData\$leaf\entry" })
@@ -941,6 +951,293 @@ Describe 'NVIDIA driver installers' {
         $script:Touched = $false
         Mock Get-ValidatedTreeSize { if (-not $script:Touched) { $script:Touched = $true; (Get-Item -LiteralPath $file).LastWriteTime = Get-Date }; return 13 }
         Clear-NvidiaDriverInstallers
+        Test-Path -LiteralPath $file | Should -BeTrue
+    }
+}
+
+Describe 'NVIDIA App OTA artifacts' {
+    BeforeEach {
+        $script:SavedUserProfile = $env:USERPROFILE
+        $script:SavedNoOplog = $env:MO_NO_OPLOG
+        $script:SavedProgramData = $env:PROGRAMDATA
+        $script:SavedSystemDrive = $env:SystemDrive
+        $script:SavedWhitelist = $script:Config.WhitelistFile
+        $env:USERPROFILE = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0,8))
+        $env:MO_NO_OPLOG = '1'
+        $env:PROGRAMDATA = Join-Path $env:USERPROFILE 'ProgramData'
+        $env:SystemDrive = Join-Path $env:USERPROFILE 'drive'
+        $script:Config.WhitelistFile = Join-Path $env:USERPROFILE 'whitelist.txt'
+        $script:UfRoot = Join-Path $env:PROGRAMDATA 'NVIDIA Corporation\NVIDIA app\UpdateFramework'
+        $script:OtaRoot = Join-Path $script:UfRoot 'ota-artifacts'
+        $script:MoleCleanPathGuard = $true
+        Set-DryRunMode -Enabled $false
+        Reset-CleanupStats
+        Mock Test-IsAdmin { $true }
+        $script:NvidiaOtaProcesses = @(
+            [pscustomobject]@{ Name = 'explorer.exe'; ExecutablePath = "$env:WINDIR\explorer.exe" },
+            [pscustomobject]@{ Name = 'nvcontainer.exe'; ExecutablePath = "$env:ProgramFiles\NVIDIA Corporation\NvContainer\nvcontainer.exe" },
+            [pscustomobject]@{ Name = 'System'; ExecutablePath = $null }
+        )
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } { $script:NvidiaOtaProcesses }
+        function New-TaskId { [guid]::NewGuid().ToString('N') }
+        function Set-Age([string]$Path, [int]$Days) {
+            foreach ($item in @(Get-Item -LiteralPath $Path -Force) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force)) {
+                $item.LastWriteTime = (Get-Date).AddDays(-$Days); $item.CreationTime = (Get-Date).AddDays(-$Days)
+            }
+        }
+    }
+    AfterEach {
+        $env:PROGRAMDATA = $script:SavedProgramData
+        $env:SystemDrive = $script:SavedSystemDrive
+        $env:USERPROFILE = $script:SavedUserProfile
+        $env:MO_NO_OPLOG = $script:SavedNoOplog
+        $script:Config.WhitelistFile = $script:SavedWhitelist
+    }
+
+    It 'Removes only week-old 32-hex task folders and keeps containers, fresh tasks and UpdateFramework state' {
+        $oldId = New-TaskId
+        $freshId = New-TaskId
+        $mixedId = New-TaskId
+
+        $null = New-CacheFile "$script:OtaRoot\nvapp\$oldId\NvidiaAppSetupInt.exe"
+        $null = New-CacheFile "$script:OtaRoot\nvapp\post-processing\$oldId\setup.exe"
+        $freshPkg = New-CacheFile "$script:OtaRoot\nvapp\$freshId\NvidiaAppSetupInt.exe"
+        $mixedExtracted = New-CacheFile "$script:OtaRoot\nvapp\post-processing\$mixedId\setup.exe"
+        $emptyChannel = New-Item -ItemType Directory -Path "$script:OtaRoot\grd\post-processing" -Force
+        $rootNote = New-CacheFile "$script:OtaRoot\manifest.json"
+        $componentNote = New-CacheFile "$script:OtaRoot\nvapp\state.json"
+        $nonHexDir = New-CacheFile "$script:OtaRoot\nvapp\keep-me\notes.txt"
+        $statusFile = New-CacheFile "$script:UfRoot\status\nvapp\download.json"
+        Set-Content -LiteralPath $statusFile -Value '[]' -NoNewline
+        $registryFile = New-CacheFile "$script:UfRoot\registry\nvapp.json"
+
+        foreach ($aged in @("$script:OtaRoot\nvapp\$oldId", "$script:OtaRoot\nvapp\post-processing\$oldId", "$script:OtaRoot\nvapp\post-processing\$mixedId", "$script:OtaRoot\grd", $rootNote, $componentNote, "$script:OtaRoot\nvapp\keep-me", $statusFile, $registryFile)) {
+            Set-Age $aged 30
+        }
+        (Get-Item -LiteralPath $mixedExtracted).LastWriteTime = Get-Date
+        (Get-Item -LiteralPath $mixedExtracted).CreationTime = Get-Date
+
+        Mock Clear-WindowsLogs { }
+        Mock Clear-InstallerCache { }
+        Mock Get-MoleDeliveryOptimizationFiles { return $null }
+        Invoke-SystemCleanup
+
+        Test-Path -LiteralPath "$script:OtaRoot\nvapp\$oldId" | Should -BeFalse
+        Test-Path -LiteralPath "$script:OtaRoot\nvapp\post-processing\$oldId" | Should -BeFalse
+        foreach ($kept in @($freshPkg, $mixedExtracted, $emptyChannel.FullName, $rootNote, $componentNote, $nonHexDir, $statusFile, $registryFile, "$script:OtaRoot\nvapp\post-processing")) {
+            Test-Path -LiteralPath $kept | Should -BeTrue
+        }
+    }
+
+    It 'Keeps every task folder while NVIDIA App or an installer runs or the process list is unknown: <Case>' -ForEach @(
+        @{ Case = 'NVIDIA App running' }, @{ Case = 'installer running' }, @{ Case = 'unknown' }, @{ Case = 'empty' }
+    ) {
+        $taskId = New-TaskId
+        $file = New-CacheFile "$script:OtaRoot\nvapp\post-processing\$taskId\setup.exe"
+        Set-Age "$script:OtaRoot\nvapp\post-processing\$taskId" 30
+        $script:NvidiaOtaSetup = $file
+        switch ($Case) {
+            'NVIDIA App running' { $script:NvidiaOtaProcesses += [pscustomobject]@{ Name = 'NVIDIA App.exe'; ExecutablePath = "$env:ProgramFiles\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe" } }
+            'installer running' { $script:NvidiaOtaProcesses += [pscustomobject]@{ Name = 'setup.exe'; ExecutablePath = $script:NvidiaOtaSetup } }
+            'unknown' { Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } { throw 'incomplete inventory' } }
+            'empty' { Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } { @() } }
+        }
+        Clear-NvidiaOtaArtifacts
+        Test-Path -LiteralPath $file | Should -BeTrue
+    }
+
+    It 'Keeps the folder when NVIDIA App starts after the first check' {
+        $taskId = New-TaskId
+        $file = New-CacheFile "$script:OtaRoot\nvapp\$taskId\NvidiaAppSetupInt.exe"
+        Set-Age "$script:OtaRoot\nvapp\$taskId" 30
+        $script:NvidiaOtaCalls = 0
+        Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } {
+            $script:NvidiaOtaCalls++
+            if ($script:NvidiaOtaCalls -gt 1) { [pscustomobject]@{ Name = 'NVIDIA App.exe'; ExecutablePath = "$env:ProgramFiles\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe" } }
+            else { [pscustomobject]@{ Name = 'explorer.exe'; ExecutablePath = "$env:WINDIR\explorer.exe" } }
+        }
+        Clear-NvidiaOtaArtifacts
+        $script:NvidiaOtaCalls | Should -BeGreaterThan 1
+        Test-Path -LiteralPath $file | Should -BeTrue
+    }
+
+    It 'Keeps a task folder that changes after sizing' {
+        $taskId = New-TaskId
+        $file = New-CacheFile "$script:OtaRoot\nvapp\post-processing\$taskId\setup.exe"
+        Set-Age "$script:OtaRoot\nvapp\post-processing\$taskId" 30
+        $script:Touched = $false
+        Mock Get-ValidatedTreeSize { if (-not $script:Touched) { $script:Touched = $true; (Get-Item -LiteralPath $file).LastWriteTime = Get-Date }; return 13 }
+        Clear-NvidiaOtaArtifacts
+        Test-Path -LiteralPath $file | Should -BeTrue
+    }
+
+    It 'Keeps staged tasks listed in status queues and fails closed on malformed status or oversized listings' {
+        $stagedDl = New-TaskId
+        $stagedPp = New-TaskId
+        $orphan = New-TaskId
+        $badCompTask = New-TaskId
+
+        $dlFile = New-CacheFile "$script:OtaRoot\grd\$stagedDl\driver.exe"
+        $ppFile = New-CacheFile "$script:OtaRoot\grd\post-processing\$stagedPp\setup.exe"
+        $orphanFile = New-CacheFile "$script:OtaRoot\grd\$orphan\driver.exe"
+        $badFile = New-CacheFile "$script:OtaRoot\crd\$badCompTask\driver.exe"
+        foreach ($d in @("$script:OtaRoot\grd\$stagedDl", "$script:OtaRoot\grd\post-processing\$stagedPp", "$script:OtaRoot\grd\$orphan", "$script:OtaRoot\crd\$badCompTask")) { Set-Age $d 30 }
+
+        $null = New-Item -ItemType Directory -Path "$script:UfRoot\status\grd", "$script:UfRoot\status\crd" -Force
+        Set-Content -LiteralPath "$script:UfRoot\status\grd\download.json" -Value (ConvertTo-Json -InputObject @(@{ state = 8; taskId = $stagedDl }) -Compress) -NoNewline
+        Set-Content -LiteralPath "$script:UfRoot\status\grd\postprocessing.json" -Value (ConvertTo-Json -InputObject @(@{ status = 1; taskId = $stagedPp }) -Compress) -NoNewline
+        Set-Content -LiteralPath "$script:UfRoot\status\crd\download.json" -Value 'corrupt-json' -NoNewline
+
+        Clear-NvidiaOtaArtifacts -MaxEntries 1
+        Test-Path -LiteralPath $orphanFile | Should -BeTrue
+
+        Clear-NvidiaOtaArtifacts
+        Test-Path -LiteralPath $dlFile | Should -BeTrue
+        Test-Path -LiteralPath $ppFile | Should -BeTrue
+        Test-Path -LiteralPath $orphanFile | Should -BeFalse
+        Test-Path -LiteralPath $badFile | Should -BeTrue
+    }
+}
+
+Describe 'Squirrel installer temp' {
+    BeforeEach {
+        $script:SavedTemp = $env:TEMP
+        $env:USERPROFILE = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0,8))
+        $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'Local'
+        $env:APPDATA = Join-Path $env:USERPROFILE 'Roaming'
+        $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+        $env:MO_NO_OPLOG = '1'
+        $script:Config.WhitelistFile = Join-Path $env:USERPROFILE 'whitelist.txt'
+        $script:SquirrelRoot = Join-Path $env:LOCALAPPDATA 'SquirrelTemp'
+        $script:MoleCleanPathGuard = $true
+        Set-DryRunMode -Enabled $false
+        Reset-CleanupStats
+        Mock Get-Process { @() }
+        Mock Start-Section {}
+        Mock Stop-Section {}
+        function Set-Age([string]$Path, [int]$Days) {
+            foreach ($item in @(Get-Item -LiteralPath $Path -Force) + @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue)) {
+                $item.LastWriteTime = (Get-Date).AddDays(-$Days); $item.CreationTime = (Get-Date).AddDays(-$Days)
+            }
+        }
+    }
+    AfterEach { $env:TEMP = $script:SavedTemp }
+
+    It 'Removes only week-old SquirrelTemp entries and keeps the root, recent trees and links' {
+        $oldShasum = New-CacheFile "$script:SquirrelRoot\tempd\lib\net45\emoji.shasum"
+        $oldLog = New-CacheFile "$script:SquirrelRoot\SquirrelSetup.log"
+        $freshExe = New-CacheFile "$script:SquirrelRoot\tempa\Update.exe"
+        $mixedFresh = New-CacheFile "$script:SquirrelRoot\tempb\fresh.diff"
+        $linkTarget = New-CacheFile "$env:USERPROFILE\outside\keep.txt"
+        $null = New-Item -ItemType Junction -Path "$script:SquirrelRoot\templ" -Target (Split-Path -Parent $linkTarget)
+        $staleLock = New-CacheFile "$env:TEMP\.squirrel-lock-stale"
+
+        foreach ($aged in @("$script:SquirrelRoot\tempd", $oldLog, "$script:SquirrelRoot\tempb", $staleLock)) { Set-Age $aged 30 }
+        [IO.File]::SetAttributes($oldShasum, [IO.FileAttributes]::ReadOnly)
+        (Get-Item -LiteralPath $mixedFresh).LastWriteTime = Get-Date
+
+        Mock Clear-UserTempFiles {}
+        Mock Clear-ErrorReports {}
+        Mock Clear-UserLogs {}
+        Invoke-UserCleanup
+
+        Test-Path -LiteralPath "$script:SquirrelRoot\tempd" | Should -BeFalse
+        Test-Path -LiteralPath $oldLog | Should -BeFalse
+        foreach ($kept in @($script:SquirrelRoot, $freshExe, $mixedFresh, $linkTarget)) {
+            Test-Path -LiteralPath $kept | Should -BeTrue
+        }
+    }
+
+    It 'Keeps every entry while an updater runs, a lock is held or processes are unknown: <Case>' -ForEach @(
+        @{ Case = 'Update' }, @{ Case = 'squirrel' }, @{ Case = 'lock' }, @{ Case = 'unknown' }
+    ) {
+        $file = New-CacheFile "$script:SquirrelRoot\tempa\app.nupkg"
+        Set-Age "$script:SquirrelRoot\tempa" 30
+        $handle = $null
+        try {
+            switch ($Case) {
+                'lock' { $handle = [IO.File]::Open((New-CacheFile "$env:TEMP\.squirrel-lock-1"), 'Open', 'ReadWrite', 'None') }
+                'unknown' { Mock Get-Process { throw 'incomplete inventory' } }
+                default { Mock Get-Process { [pscustomobject]@{ ProcessName = $Case } } }
+            }
+            Clear-SquirrelTemp
+            Test-Path -LiteralPath $file | Should -BeTrue
+        }
+        finally { if ($null -ne $handle) { $handle.Dispose() } }
+    }
+
+    It 'Keeps the entry when an updater starts or a file changes after sizing: <Case>' -ForEach @(
+        @{ Case = 'updater' }, @{ Case = 'touched' }
+    ) {
+        $file = New-CacheFile "$script:SquirrelRoot\tempa\setup.exe"
+        Set-Age "$script:SquirrelRoot\tempa" 30
+        if ($Case -eq 'updater') {
+            $script:Calls = 0
+            Mock Get-Process { if (++$script:Calls -gt 1) { [pscustomobject]@{ ProcessName = 'Update' } } else { @() } }
+        }
+        else {
+            $script:Touched = $false
+            Mock Get-ValidatedTreeSize { if (-not $script:Touched) { $script:Touched = $true; (Get-Item -LiteralPath $file).LastWriteTime = Get-Date }; return 13 }
+        }
+        Clear-SquirrelTemp
+        Test-Path -LiteralPath $file | Should -BeTrue
+    }
+}
+
+Describe 'Electron updater caches' {
+    BeforeEach {
+        $env:USERPROFILE = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0,8))
+        $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'Local'
+        $env:APPDATA = Join-Path $env:USERPROFILE 'Roaming'
+        $env:MO_NO_OPLOG = '1'
+        $script:Config.WhitelistFile = Join-Path $env:USERPROFILE 'whitelist.txt'
+        $script:UpdaterRoot = Join-Path $env:LOCALAPPDATA 'app-updater'
+        $script:MoleCleanPathGuard = $true
+        Set-DryRunMode -Enabled $false
+        Reset-CleanupStats
+        $script:OpenFiles = @()
+        Mock Test-MoleFilesInUse { [bool]@($Paths | Where-Object { $script:OpenFiles -contains $_ }).Count }
+        Mock Start-Section {}
+        Mock Stop-Section {}
+    }
+
+    It 'Removes electron-updater caches whole and keeps one with an open pending temp download' {
+        $null = New-CacheFile "$script:UpdaterRoot\installer.exe"
+        $null = New-CacheFile "$script:UpdaterRoot\pending\setup.exe"
+        $null = New-CacheFile "$script:UpdaterRoot\pending\update-info.json"
+        $busy = New-CacheFile "$env:LOCALAPPDATA\busy-updater\pending\temp-setup.exe"
+        $other = New-CacheFile "$env:LOCALAPPDATA\other-updater\settings.json"
+        $script:OpenFiles = @($busy)
+
+        Mock Clear-UserTempFiles {}
+        Mock Clear-SquirrelTemp {}
+        Mock Clear-ErrorReports {}
+        Mock Clear-UserLogs {}
+        Invoke-UserCleanup
+
+        Test-Path -LiteralPath $script:UpdaterRoot | Should -BeFalse
+        foreach ($kept in @($busy, $other)) { Test-Path -LiteralPath $kept | Should -BeTrue }
+    }
+
+    It 'Keeps the cache only while a temp download is open or that cannot be told: <File>' -ForEach @(
+        @{ File = 'temp-setup.exe'; Answer = $true; Kept = $true },
+        @{ File = '1-temp-setup.exe'; Answer = $true; Kept = $true },
+        @{ File = 'temp-setup.exe'; Answer = $null; Kept = $true },
+        @{ File = 'temp-setup.exe'; Answer = $false; Kept = $false },
+        @{ File = 'setup.exe'; Answer = $true; Kept = $false }
+    ) {
+        $file = New-CacheFile "$script:UpdaterRoot\pending\$File"
+        $script:Answer = $Answer
+        Mock Test-MoleFilesInUse { $script:Answer }
+        Clear-ElectronUpdaterCaches
+        Test-Path -LiteralPath $file | Should -Be $Kept
+    }
+
+    It 'Keeps the cache when a temp download starts during sizing' {
+        $file = New-CacheFile "$script:UpdaterRoot\installer.exe"
+        $script:Partial = "$script:UpdaterRoot\pending\temp-setup.exe"
+        Mock Get-ValidatedTreeSize { if (-not (Test-Path -LiteralPath $script:Partial)) { $null = New-CacheFile $script:Partial; $script:OpenFiles = @($script:Partial) }; return 13 }
+        Clear-ElectronUpdaterCaches
         Test-Path -LiteralPath $file | Should -BeTrue
     }
 }

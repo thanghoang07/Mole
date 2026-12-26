@@ -184,7 +184,7 @@ func (m *model) applyLiveChildSize(entry dirEntry, complete bool, result scanRes
 	if complete && (len(result.Entries) > 0 || len(result.LargeFiles) > 0 || result.TotalSize > 0 || result.TotalFiles > 0) {
 		childResult := result
 		childResult.Entries = filterNonEmptyEntries(result.Entries)
-		m.cache[entry.Path] = historyEntryFromScanResult(entry.Path, childResult, m.cache[entry.Path], true)
+		m.putCache(entry.Path, historyEntryFromScanResult(entry.Path, childResult, m.cache[entry.Path], true))
 	}
 	// Account for every result immediately; reorder and rebuild filtered rows
 	// once per existing display tick, rather than once per child event.
@@ -241,7 +241,8 @@ func (m *model) finishLiveScan(result scanResult) {
 	// A folder's full total is not what its overview row measures (Home leaves
 	// out AppData, Old Downloads counts only old items), so it stays out of
 	// overviewSizeCache.
-	m.cache[m.path] = historyEntryFromScanResult(m.path, result, m.cache[m.path], false)
+	result.directory = m.directory
+	m.putCache(m.path, historyEntryFromScanResult(m.path, result, m.cache[m.path], false))
 	m.status = scanSummary(m.totalSize, m.scanState)
 }
 
@@ -298,12 +299,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.clampEntrySelection()
+		m.clampLargeSelection()
 		return m, nil
 	case deleteProgressMsg:
 		if msg.done {
 			m.deleting = false
-			m.multiSelected = make(map[string]bool)
-			m.largeMultiSelected = make(map[string]bool)
+			m.clearSelections()
 			removedPaths := append([]string(nil), msg.removedPaths...)
 			if msg.err == nil && msg.path != "" {
 				removedPaths = append(removedPaths, msg.path)
@@ -312,16 +314,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.removePathFromView(removedPath)
 			}
 
+			m.deleteNotice = ""
+			switch {
+			case msg.err == nil:
+				m.status = fmt.Sprintf("Removed %d items", msg.count)
+			case len(removedPaths) > 0:
+				m.status = fmt.Sprintf("Removed %d items, some failed: %v", msg.count, msg.err)
+			default:
+				m.status = fmt.Sprintf("Failed to move to Recycle Bin: %v", msg.err)
+			}
+			if msg.err != nil {
+				// The automatic rescan replaces status with its progress and total.
+				m.deleteNotice = m.status
+				m.clampEntrySelection()
+				m.clampLargeSelection()
+			}
+
 			if len(removedPaths) > 0 {
 				// m.path is an ancestor of every removed path, so this also
 				// covers the current view.
 				m.cancelLiveScan()
 				m.cancelOverviewScans(removedPaths)
-				if msg.err != nil {
-					m.status = fmt.Sprintf("Removed %d items, some failed: %v", msg.count, msg.err)
-				} else {
-					m.status = fmt.Sprintf("Removed %d items", msg.count)
-				}
 
 				// Selective invalidation: only views whose size the delete
 				// changed need a refresh.
@@ -356,11 +369,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd := tea.Batch(m.scanCmd(m.path), m.startTick())
 				return m, cmd
 			}
-			if msg.err != nil {
-				m.status = fmt.Sprintf("Failed to move to Recycle Bin: %v", msg.err)
-			} else {
-				m.status = fmt.Sprintf("Removed %d items", msg.count)
-			}
 		}
 		return m, nil
 	case liveScanStartMsg:
@@ -373,10 +381,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.cancelLiveScan()
 			m.scanning = false
+			m.invalidateCacheTree(m.path)
+			m.clearListing()
+			m.scanState = scanUnavailable
 			m.status = fmt.Sprintf("Scan failed: %v", msg.err)
 			return m, nil
 		}
 		m.liveScanID = msg.id
+		m.directory = msg.directory
 		m.liveScanCancel = msg.cancel
 		m.liveScanEvents = msg.events
 		m.liveScanningPaths = make(map[string]bool, len(msg.scanningPaths))
@@ -493,6 +505,88 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 }
 
+func (m *model) clearSelections() {
+	m.multiSelected = make(map[string]bool)
+	m.largeMultiSelected = make(map[string]bool)
+}
+
+func (m *model) clearListing() {
+	m.directory = nil
+	m.entries, m.entriesAll = nil, nil
+	m.largeFiles, m.largeFilesAll = nil, nil
+	m.totalSize, m.totalFiles, m.lastTotalFiles = 0, 0, 0
+	m.selected, m.offset, m.largeSelected, m.largeOffset = 0, 0, 0, 0
+	m.showLargeFiles, m.viewNeedsRefresh, m.scanTransient = false, false, false
+	m.scanState = scanComplete
+	m.resetEntryFilter()
+	m.resetLargeFilter()
+	m.clearSelections()
+	m.deleteConfirm, m.deleteTarget, m.deletePaths = false, nil, nil
+}
+
+// Resolve both the prompt and Enter against the active, filtered listing.
+// A stale multi-selection must never fall back to the row under the cursor.
+func (m *model) visibleDeleteTargets() (*dirEntry, []string) {
+	if m.scanning || m.inOverviewMode() {
+		return nil, nil
+	}
+	selected := m.multiSelected
+	if m.showLargeFiles {
+		selected = m.largeMultiSelected
+	}
+	if len(selected) == 0 {
+		var target dirEntry
+		switch {
+		case m.showLargeFiles && m.largeSelected >= 0 && m.largeSelected < len(m.largeFiles):
+			file := m.largeFiles[m.largeSelected]
+			target = dirEntry{Name: file.Name, Path: file.Path, Size: file.Size}
+		case !m.showLargeFiles && m.selected >= 0 && m.selected < len(m.entries):
+			target = m.entries[m.selected]
+			if target.State == scanUnavailable {
+				m.status = fmt.Sprintf("Cannot move %s to Recycle Bin, size unknown", target.Name)
+				return nil, nil
+			}
+		default:
+			return nil, nil
+		}
+		return &target, []string{target.Path}
+	}
+
+	var first *dirEntry
+	paths := make([]string, 0, len(selected))
+	if m.showLargeFiles {
+		for _, file := range m.largeFiles {
+			if selected[file.Path] {
+				if first == nil {
+					first = &dirEntry{Name: file.Name, Path: file.Path, Size: file.Size}
+				}
+				paths = append(paths, file.Path)
+			}
+		}
+	} else {
+		for i, entry := range m.entries {
+			if selected[entry.Path] && entry.State != scanUnavailable {
+				if first == nil {
+					first = &m.entries[i]
+				}
+				paths = append(paths, entry.Path)
+			}
+		}
+	}
+	if len(paths) != len(selected) {
+		visible := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			visible[path] = true
+		}
+		if m.showLargeFiles {
+			m.largeMultiSelected = visible
+		} else {
+			m.multiSelected = visible
+		}
+	}
+	return first, paths
+}
+
 func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// The busy view hides navigation and confirmation. Do not let queued keys
 	// move its selection or dispatch another deletion behind that view.
@@ -508,38 +602,21 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.deleteConfirm {
 		switch msg.String() {
 		case "enter":
+			if _, fits := m.recyclePrompt(); !fits {
+				return m, nil
+			}
+			target, pathsToDelete := m.visibleDeleteTargets()
 			m.deleteConfirm = false
+			confirmed := m.deleteTarget != nil && target != nil && target.Path == m.deleteTarget.Path &&
+				slices.Equal(pathsToDelete, m.deletePaths)
+			m.deleteTarget, m.deletePaths = nil, nil
+			if !confirmed {
+				m.status = "Selection changed, move cancelled"
+				return m, nil
+			}
 			m.deleting = true
 			var deleteCount int64
 			m.deleteCount = &deleteCount
-
-			// Collect paths (safer than indices).
-			var pathsToDelete []string
-			if m.showLargeFiles {
-				if len(m.largeMultiSelected) > 0 {
-					for path := range m.largeMultiSelected {
-						pathsToDelete = append(pathsToDelete, path)
-					}
-				} else if m.deleteTarget != nil {
-					pathsToDelete = append(pathsToDelete, m.deleteTarget.Path)
-				}
-			} else {
-				if len(m.multiSelected) > 0 {
-					for path := range m.multiSelected {
-						pathsToDelete = append(pathsToDelete, path)
-					}
-				} else if m.deleteTarget != nil {
-					pathsToDelete = append(pathsToDelete, m.deleteTarget.Path)
-				}
-			}
-
-			m.deleteTarget = nil
-			if len(pathsToDelete) == 0 {
-				m.deleting = false
-				m.status = "Nothing to move to Recycle Bin"
-				return m, nil
-			}
-
 			sizes := m.deleteSizeLabels(pathsToDelete)
 			if len(pathsToDelete) == 1 {
 				targetPath := pathsToDelete[0]
@@ -554,7 +631,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "esc", "q":
 			m.status = "Cancelled"
 			m.deleteConfirm = false
-			m.deleteTarget = nil
+			m.deleteTarget, m.deletePaths = nil, nil
 			return m, nil
 		case "ctrl+c":
 			return m, tea.Quit
@@ -625,7 +702,7 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyPgUp {
 			direction = -1
 		}
-		rows := max(calculateViewport(m.height, m.showLargeFiles)/2, 1)
+		rows := max(m.listViewport(m.showLargeFiles)/2, 1)
 		if m.showLargeFiles {
 			m.largeSelected += direction * rows
 			m.clampLargeSelection()
@@ -642,14 +719,16 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "b", "left", "h", "B", "H", "backspace":
 		if m.showLargeFiles {
 			m.showLargeFiles = false
+			m.clearSelections()
 			m.resetLargeFilter()
+			m.status = scanSummary(m.totalSize, m.scanState)
 			return m, nil
 		}
 		return m.goBack()
 	case "r", "R":
+		m.deleteNotice = ""
 		m.cancelLiveScan()
-		m.multiSelected = make(map[string]bool)
-		m.largeMultiSelected = make(map[string]bool)
+		m.clearSelections()
 
 		if m.inOverviewMode() {
 			m.cancelOverviewScans(nil)
@@ -698,14 +777,12 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if !m.inOverviewMode() {
 			m.showLargeFiles = !m.showLargeFiles
+			m.clearSelections()
 			m.resetLargeFilter()
 			m.resetEntryFilter()
 			if m.showLargeFiles {
 				m.largeSelected = 0
 				m.largeOffset = 0
-				m.largeMultiSelected = make(map[string]bool)
-			} else {
-				m.multiSelected = make(map[string]bool)
 			}
 			m.status = scanSummary(m.totalSize, m.scanState)
 		}
@@ -902,57 +979,10 @@ func (m model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "Move to Recycle Bin is available after the scan finishes"
 			return m, nil
 		}
-		if m.showLargeFiles {
-			if len(m.largeFiles) > 0 {
-				if len(m.largeMultiSelected) > 0 {
-					m.deleteConfirm = true
-					for path := range m.largeMultiSelected {
-						for _, file := range m.largeFiles {
-							if file.Path == path {
-								m.deleteTarget = &dirEntry{
-									Name:  file.Name,
-									Path:  file.Path,
-									Size:  file.Size,
-									IsDir: false,
-								}
-								break
-							}
-						}
-						break // Only need first one for display
-					}
-				} else if m.largeSelected < len(m.largeFiles) {
-					selected := m.largeFiles[m.largeSelected]
-					m.deleteConfirm = true
-					m.deleteTarget = &dirEntry{
-						Name:  selected.Name,
-						Path:  selected.Path,
-						Size:  selected.Size,
-						IsDir: false,
-					}
-				}
-			}
-		} else if len(m.entries) > 0 && !m.inOverviewMode() {
-			if len(m.multiSelected) > 0 {
-				m.deleteConfirm = true
-				for path := range m.multiSelected {
-					// Resolve entry by path.
-					for i := range m.entries {
-						if m.entries[i].Path == path {
-							m.deleteTarget = &m.entries[i]
-							break
-						}
-					}
-					break // Only need first one for display
-				}
-			} else if m.selected < len(m.entries) {
-				selected := m.entries[m.selected]
-				if selected.State == scanUnavailable {
-					m.status = fmt.Sprintf("Cannot move %s to Recycle Bin, size unknown", selected.Name)
-					return m, nil
-				}
-				m.deleteConfirm = true
-				m.deleteTarget = &selected
-			}
+		m.deleteTarget, m.deletePaths = m.visibleDeleteTargets()
+		m.deleteConfirm = m.deleteTarget != nil
+		if m.deleteConfirm {
+			m.deleteNotice = ""
 		}
 	}
 	return m, nil
@@ -1047,7 +1077,9 @@ func (m model) updateEntryFilterInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) goBack() (tea.Model, tea.Cmd) {
+	m.deleteNotice = ""
 	m.cancelLiveScan()
+	m.clearSelections()
 	if len(m.history) == 0 {
 		if !m.inOverviewMode() {
 			return m, m.switchToOverviewMode()
@@ -1057,6 +1089,18 @@ func (m model) goBack() (tea.Model, tea.Cmd) {
 
 	last := m.history[len(m.history)-1]
 	m.history = m.history[:len(m.history)-1]
+	if !last.IsOverview {
+		same, unchanged := last.directoryState()
+		if !same {
+			m.invalidateCacheTree(last.Path)
+			m.lastTotalFiles = 0
+			last = historyEntry{Path: last.Path, NeedsRefresh: true}
+		} else if !unchanged {
+			// Keep the cursor and rows while refreshing the same folder.
+			last.NeedsRefresh = true
+		}
+	}
+	m.directory = last.directory
 	m.path = last.Path
 	m.selected = last.Selected
 	m.offset = last.EntryOffset
@@ -1104,7 +1148,10 @@ func (m model) goBack() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if last.NeedsRefresh {
-		m.status = fmt.Sprintf("Loaded cached data for %s, refreshing...", displayPath(m.path))
+		m.status = "Scanning..."
+		if last.directory != nil {
+			m.status = fmt.Sprintf("Loaded cached data for %s, refreshing...", displayPath(m.path))
+		}
 		m.scanning = true
 		if m.totalFiles > 0 {
 			m.lastTotalFiles = m.totalFiles
@@ -1128,18 +1175,7 @@ func (m *model) switchToOverviewMode() tea.Cmd {
 	m.isOverview = true
 	m.path = overviewPath
 	m.scanning = false
-	m.showLargeFiles = false
-	m.entriesAll = nil
-	m.resetEntryFilter()
-	m.resetLargeFilter()
-	m.largeFilesAll = nil
-	m.largeFiles = nil
-	m.largeSelected = 0
-	m.largeOffset = 0
-	m.deleteConfirm = false
-	m.deleteTarget = nil
-	m.selected = 0
-	m.offset = 0
+	m.clearListing()
 	m.hydrateOverviewEntries()
 	cmd := m.scheduleOverviewScans()
 	if cmd == nil {
@@ -1153,6 +1189,18 @@ func (m *model) switchToOverviewMode() tea.Cmd {
 	return tea.Batch(cmd, m.startTick())
 }
 
+func (m *model) cachedListing(path string) (historyEntry, bool) {
+	entry, ok := m.getCache(path)
+	if !ok {
+		return historyEntry{}, false
+	}
+	if _, unchanged := entry.directoryState(); !unchanged {
+		m.invalidateCacheTree(path)
+		return historyEntry{}, false
+	}
+	return entry, true
+}
+
 func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 	if len(m.entries) == 0 {
 		return m, nil
@@ -1160,6 +1208,7 @@ func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 	selected := m.entries[m.selected]
 	if selected.IsDir {
 		m.cancelLiveScan()
+		m.deleteNotice = ""
 		// Drilling in commits and drops any active directory filter so the parent
 		// is snapshotted in full. Remap the selection onto the unfiltered list so
 		// the entry we enter stays highlighted when we navigate back.
@@ -1184,8 +1233,6 @@ func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 		m.scanning = true
 		m.isOverview = false
 		m.viewNeedsRefresh = false
-		m.multiSelected = make(map[string]bool)
-		m.largeMultiSelected = make(map[string]bool)
 
 		atomic.StoreInt64(m.filesScanned, 0)
 		atomic.StoreInt64(m.dirsScanned, 0)
@@ -1195,7 +1242,9 @@ func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 		}
 
 		m.resetLargeFilter()
-		if cached, ok := m.cache[m.path]; ok {
+		if cached, ok := m.cachedListing(m.path); ok {
+			m.directory = cached.directory
+			m.clearSelections()
 			m.entriesAll = slices.Clone(cached.Entries)
 			m.entries = m.entriesAll
 			m.largeFilesAll = slices.Clone(cached.LargeFiles)
@@ -1224,7 +1273,7 @@ func (m model) enterSelectedDir() (tea.Model, tea.Cmd) {
 			m.scanning = false
 			return m, nil
 		}
-		m.lastTotalFiles = 0
+		m.clearListing()
 		cmd := tea.Batch(m.scanCmd(m.path), m.startTick())
 		return m, cmd
 	}

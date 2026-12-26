@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
@@ -28,12 +29,12 @@ func rowContaining(view, needle string) string {
 func keyRunes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 
 func TestUpdateKeyEscGoesBackFromDirectoryView(t *testing.T) {
-	parent := filepath.Join(t.TempDir(), "parent")
+	parent := t.TempDir()
 	child := filepath.Join(parent, "child")
 	m := model{
 		path: child,
 		history: []historyEntry{{
-			Path:    parent,
+			directory: scanDirectoryInfo(parent), Path: parent,
 			Entries: []dirEntry{{Name: "child", Path: child, Size: 1, IsDir: true}},
 		}},
 		entries: []dirEntry{{Name: "file.txt", Path: filepath.Join(child, "file.txt"), Size: 1}},
@@ -54,12 +55,13 @@ func TestUpdateKeyEscGoesBackFromDirectoryView(t *testing.T) {
 
 // Backspace is Explorer's back key on Windows; Delete is the delete key.
 func TestBackspaceGoesBackAndDeleteKeyConfirms(t *testing.T) {
-	parent := filepath.Join(t.TempDir(), "parent")
+	parent := t.TempDir()
 	child := filepath.Join(parent, "child")
 	file := filepath.Join(child, "file.bin")
 	m := model{
+		width: 80, height: 24,
 		path:    child,
-		history: []historyEntry{{Path: parent, Entries: []dirEntry{{Name: "child", Path: child, Size: 1, IsDir: true}}}},
+		history: []historyEntry{{directory: scanDirectoryInfo(parent), Path: parent, Entries: []dirEntry{{Name: "child", Path: child, Size: 1, IsDir: true}}}},
 		entries: []dirEntry{{Name: "file.bin", Path: file, Size: 10}},
 	}
 
@@ -81,6 +83,85 @@ func TestBackspaceGoesBackAndDeleteKeyConfirms(t *testing.T) {
 	updated, _ = got.updateKey(tea.KeyMsg{Type: tea.KeyEsc})
 	if got := updated.(model); got.deleteConfirm || got.status != "Cancelled" {
 		t.Fatalf("Esc in confirmation: deleteConfirm=%v status=%q", got.deleteConfirm, got.status)
+	}
+}
+
+func TestRecyclePromptFitsTerminal(t *testing.T) {
+	for _, top := range []bool{false, true} {
+		t.Run(fmt.Sprintf("top=%v", top), func(t *testing.T) {
+			m := model{width: 80, height: 16, showLargeFiles: top}
+			target := strings.Repeat("资料", 32) + "  report.zip"
+			if top {
+				target = strings.Repeat("a🚗💻", 23) + "report.zip"
+			}
+			for i := range 30 {
+				name := fmt.Sprintf("report-%02d.zip", i)
+				if i == 29 {
+					name = target
+				}
+				m.entries = append(m.entries, dirEntry{Name: name, Path: name, Size: 10})
+				m.largeFiles = append(m.largeFiles, fileEntry{Name: name, Path: name, Size: 10})
+			}
+			m.selected, m.largeSelected = len(m.entries)-1, len(m.largeFiles)-1
+			m.entryFilter, m.largeFilter = "report", "report"
+			m.clampEntrySelection()
+			m.clampLargeSelection()
+			next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDelete})
+			for _, width := range []int{80, 60, 43} {
+				next, _ = next.Update(tea.WindowSizeMsg{Width: width, Height: m.height})
+				view := stripANSI(next.View())
+				list, prompt, ok := strings.Cut(view, "Move to Recycle Bin:")
+				if !ok || strings.Count(view, "\n")+1 > m.height || !strings.Contains(list, "▶") {
+					t.Fatalf("prompt displaced the selection:\n%s", view)
+				}
+				for _, line := range strings.Split("Move to Recycle Bin:"+prompt, "\n") {
+					if displayWidth(line) > width {
+						t.Fatalf("prompt exceeds %d columns: %q", width, line)
+					}
+				}
+				want := " " + target + ", 10 BPress Enter to confirm  |  ESC cancel"
+				if strings.ReplaceAll(prompt, "\n", "") != want {
+					t.Fatalf("incomplete prompt: %q", prompt)
+				}
+			}
+			next, _ = next.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			if got := next.(model); got.deleteConfirm || got.offset != m.offset || got.largeOffset != m.largeOffset {
+				t.Fatal("cancel changed the listing")
+			}
+		})
+	}
+}
+
+func TestRecyclePromptAfterResize(t *testing.T) {
+	m := model{
+		width: 80, height: 24,
+		entries:       []dirEntry{{Path: "a", Size: 10}, {Path: "b", Size: 20}},
+		multiSelected: map[string]bool{"a": true, "b": true},
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDelete})
+	for _, size := range []tea.WindowSizeMsg{{Width: 20, Height: 1}, {Width: 60}, {Height: 10}} {
+		small, _ := next.Update(size)
+		if size.Width > 0 && size.Height > 0 {
+			hint := ansi.Truncate(small.View(), size.Width, "")
+			if !strings.Contains(hint, "ESC") || !strings.Contains(hint, "Resize") {
+				t.Errorf("clipped hint: %q", hint)
+			}
+		}
+		after, cmd := small.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		if cmd != nil || !after.(model).deleteConfirm || after.(model).deleting {
+			t.Fatalf("Enter accepted a hidden prompt at %dx%d", size.Width, size.Height)
+		}
+		next = after
+	}
+	next, _ = next.Update(tea.WindowSizeMsg{Width: 60, Height: 2})
+	view := stripANSI(next.View())
+	if strings.Count(view, "\n") > 1 || !strings.Contains(view, "2 items, 30 B") || !strings.Contains(view, "ESC cancel") {
+		t.Fatalf("expected just the prompt, got %q", view)
+	}
+	// Inspect the command without running it.
+	after, cmd := next.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || !after.(model).deleting {
+		t.Fatal("Enter did not accept a visible prompt")
 	}
 }
 
@@ -407,12 +488,16 @@ func TestResolveScanTargetRouting(t *testing.T) {
 func TestNavigationEnterAndBackRestoresSelection(t *testing.T) {
 	root := t.TempDir()
 	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
 	var files, dirs, bytes int64
 	m := model{
+		directory:     scanDirectoryInfo(root),
 		path:          root,
 		entries:       []dirEntry{{Name: "a", Path: filepath.Join(root, "a"), Size: 5}, {Name: "child", Path: child, Size: 3, IsDir: true}},
 		selected:      1,
-		cache:         map[string]historyEntry{child: {Path: child, Entries: []dirEntry{{Name: "x", Path: filepath.Join(child, "x"), Size: 3}}, TotalSize: 3}},
+		cache:         map[string]historyEntry{child: {directory: scanDirectoryInfo(child), Path: child, Entries: []dirEntry{{Name: "x", Path: filepath.Join(child, "x"), Size: 3}}, TotalSize: 3}},
 		filesScanned:  &files,
 		dirsScanned:   &dirs,
 		bytesScanned:  &bytes,
@@ -685,5 +770,90 @@ func TestRefreshInsideDownloadsInvalidatesOverviewCacheAndHistory(t *testing.T) 
 	}
 	if got.history[0].Entries[1].Size != 8192 {
 		t.Fatalf("unrelated overview history row size = %d, want 8192", got.history[0].Entries[1].Size)
+	}
+}
+
+func TestRecycleFailureVisibleInListing(t *testing.T) {
+	for _, top := range []bool{false, true} {
+		t.Run(fmt.Sprintf("top=%v", top), func(t *testing.T) {
+			m := newModel(t.TempDir(), false)
+			m.width, m.height = 80, 16
+			m.scanning, m.deleting, m.showLargeFiles = false, true, top
+			for i := range 40 {
+				name := fmt.Sprintf("item-%02d", i)
+				path := filepath.Join(m.path, name)
+				m.entries = append(m.entries, dirEntry{Name: name, Path: path, Size: 1})
+				m.largeFiles = append(m.largeFiles, fileEntry{Name: name, Path: path, Size: 1})
+			}
+			m.selected, m.largeSelected = len(m.entries)-1, len(m.largeFiles)-1
+			m.clampEntrySelection()
+			m.clampLargeSelection()
+
+			reason := "access denied at C:\\Users\\example\\" + strings.Repeat("资料\\", 16) + "locked.txt"
+			next, _ := m.Update(deleteProgressMsg{done: true, err: fmt.Errorf("%s", reason)})
+			for _, width := range []int{80, 64} {
+				if width != m.width {
+					next, _ = next.Update(tea.WindowSizeMsg{Width: width, Height: m.height})
+				}
+				view := stripANSI(next.View())
+				lines := strings.Split(view, "\n")
+				// Bubble Tea clips wide lines and drops excess rows from the top.
+				for i, line := range lines {
+					lines[i] = ansi.Truncate(line, width, "")
+				}
+				view = strings.Join(lines[max(0, len(lines)-m.height):], "\n")
+				if !strings.Contains(view, "Analyze Disk") || !strings.Contains(rowContaining(view, "item-39"), "▶") {
+					t.Fatalf("notice displaced the header or selected row:\n%s", view)
+				}
+				compact := func(s string) string { return strings.Join(strings.Fields(s), "") }
+				if !strings.Contains(compact(view), compact("Failed to move to Recycle Bin: "+reason)) {
+					t.Fatalf("missing refusal:\n%s", view)
+				}
+			}
+			next, _ = next.Update(tea.KeyMsg{Type: tea.KeyDelete})
+			if !next.(model).deleteConfirm || strings.Contains(next.View(), "locked.txt") {
+				t.Fatalf("previous failure shown with a new confirmation:\n%s", next.View())
+			}
+		})
+	}
+}
+
+func TestPartialRecycleNoticeSurvivesRescan(t *testing.T) {
+	parent := t.TempDir()
+	m := newModel(filepath.Join(parent, "child"), false)
+	m.history = []historyEntry{{Path: parent}}
+	m.width, m.height = 80, 24
+	m.scanning, m.deleting = false, true
+	removed := filepath.Join(m.path, "removed")
+	kept := dirEntry{Name: "kept", Path: filepath.Join(m.path, "kept"), Size: 1}
+	m.entriesAll = []dirEntry{{Path: removed, Size: 1}, kept}
+	m.entries = m.entriesAll
+	next, _ := m.Update(deleteProgressMsg{
+		done: true, count: 1, removedPaths: []string{removed}, err: fmt.Errorf("access denied"),
+	})
+	got := next.(model)
+	if !got.scanning || got.liveScanID == 0 {
+		t.Fatal("expected a rescan")
+	}
+	defer got.liveScanCancel()
+	if !strings.Contains(got.View(), "some failed: access denied") {
+		t.Errorf("missing partial result during rescan:\n%s", got.View())
+	}
+	next, _ = next.Update(liveScanStartMsg{
+		id: got.liveScanID, path: got.path, entries: []dirEntry{kept}, events: make(chan liveScanEventMsg),
+	})
+	next, _ = next.Update(liveScanEventMsg{
+		id: got.liveScanID, path: got.path, kind: liveScanComplete,
+		result: scanResult{Entries: []dirEntry{kept}, TotalSize: 1},
+	})
+	if view := stripANSI(next.View()); next.(model).scanning || !strings.Contains(view, "kept") ||
+		!strings.Contains(view, "Removed 1 items, some failed: access denied") {
+		t.Fatalf("missing partial result after rescan:\n%s", view)
+	}
+	next, _ = next.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	back := next.(model)
+	defer back.cancelLiveScan()
+	if back.path != parent || strings.Contains(back.View(), "access denied") {
+		t.Fatalf("notice followed Back to the parent:\n%s", next.View())
 	}
 }

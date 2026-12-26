@@ -189,6 +189,38 @@ func TestProcessInfoFromSamplesUsesOneCPUScale(t *testing.T) {
 	}
 }
 
+func TestCollectDiskIOTracksEachVolume(t *testing.T) {
+	stubPlatform(t)
+	counter := func(read, write uint64) diskCounter {
+		return diskCounter{read: read << 20, write: write << 20}
+	}
+	var c Collector
+	now := time.Unix(100, 0)
+	check := func(counters map[string]diskCounter, err error, read, write float64) {
+		t.Helper()
+		readDiskIOFunc = func() (map[string]diskCounter, error) { return counters, err }
+		got := c.collectDiskIO(now)
+		if got.ReadRate != read || got.WriteRate != write {
+			t.Errorf("disk I/O at %v = %+v, want read %g, write %g MiB/s", now, got, read, write)
+		}
+		now = now.Add(2 * time.Second)
+	}
+
+	check(map[string]diskCounter{"C:": counter(100, 200)}, nil, 0, 0)
+	// D: starts with a history and then disappears. Neither event hides C:.
+	check(map[string]diskCounter{"C:": counter(102, 204), "D:": counter(8192, 4096)}, nil, 1, 2)
+	check(map[string]diskCounter{"C:": counter(104, 206), "D:": counter(8196, 4102)}, nil, 3, 4)
+	check(map[string]diskCounter{"C:": counter(106, 210)}, nil, 1, 2)
+	check(map[string]diskCounter{"C:": counter(108, 212), "D:": counter(9000, 5000)}, nil, 1, 1)
+	// One counter can reset without affecting the other direction or volume.
+	check(map[string]diskCounter{"C:": counter(110, 0), "D:": counter(0, 5006)}, nil, 1, 3)
+	// A failed read keeps the four-second baseline. An empty sample clears it.
+	check(nil, errors.New("counters unavailable"), 0, 0)
+	check(map[string]diskCounter{"C:": counter(114, 8), "D:": counter(12, 5010)}, nil, 4, 3)
+	check(map[string]diskCounter{}, nil, 0, 0)
+	check(map[string]diskCounter{"C:": counter(4000, 6000)}, nil, 0, 0)
+}
+
 func TestCollectNetworkListsRoutedTunnelOnlyAndShowsDefaultIP(t *testing.T) {
 	stubPlatform(t)
 	c := NewCollector(ProcessWatchOptions{})
@@ -238,6 +270,53 @@ func TestCollectProxyLabelsRoutedTunnelAsTunnel(t *testing.T) {
 	card := stripANSI(strings.Join(renderNetworkCard([]NetworkStatus{{Name: "x"}}, NetworkHistory{}, got, 40).lines, "\n"))
 	if !strings.Contains(card, "Tunnel") || strings.Contains(card, "Proxy") {
 		t.Fatalf("a tunnel must read as Tunnel, never Proxy: %q", card)
+	}
+}
+
+func TestCollectorRefreshesHardwareCapacity(t *testing.T) {
+	t.Setenv("SystemDrive", "C:")
+	stubPlatform(t)
+	c := NewCollector(ProcessWatchOptions{})
+	reads := 0
+	readHardwareFunc = func() HardwareInfo {
+		reads++
+		return HardwareInfo{Model: "Test PC"}
+	}
+	// A failed system drive probe can leave a second, larger drive visible.
+	other := DiskStatus{Mount: "Y:\\", Total: 512 << 30}
+	system := DiskStatus{Mount: systemDriveMount(), Total: 128 << 30}
+	rows := []DiskStatus{other}
+	readDisksFunc = func(map[string]bool) ([]DiskStatus, error) { return rows, nil }
+	goodMemory := readMemoryFunc
+	readMemoryFunc = func() (MemoryStatus, error) { return MemoryStatus{}, errors.New("memory unavailable") }
+	if _, err := c.Collect(); err == nil {
+		t.Fatal("expected memory error")
+	}
+
+	// Successful samples must update the header and watch JSON without
+	// re-reading the machine identity during its ten-minute cache window.
+	readMemoryFunc = goodMemory
+	for _, collect := range []func() (MetricsSnapshot, error){c.CollectFast, c.CollectProcesses, c.Collect} {
+		rows = []DiskStatus{system, other}
+		snapshot, err := collect()
+		if err != nil {
+			t.Fatal(err)
+		}
+		hw := snapshot.Hardware
+		if hw.DiskSize != humanBytes(system.Total) || hw.TotalRAM != humanBytes(snapshot.Memory.Total) {
+			t.Fatalf("after recovery: %+v, want %s disk and %s RAM", hw, humanBytes(system.Total), humanBytes(snapshot.Memory.Total))
+		}
+		if hw.Model != "Test PC" || reads != 1 {
+			t.Fatalf("expected cached identity, got %+v after %d reads", hw, reads)
+		}
+	}
+
+	// A later partial refresh must not replace a known system drive with Y:.
+	rows = []DiskStatus{other}
+	c.lastHWAt = time.Now().Add(-hardwareTTL - time.Second)
+	snapshot, err := c.Collect()
+	if err != nil || snapshot.Hardware.DiskSize != humanBytes(system.Total) || reads != 2 {
+		t.Fatalf("partial refresh: %+v, hardware reads = %d, err = %v", snapshot.Hardware, reads, err)
 	}
 }
 
@@ -321,5 +400,63 @@ func TestBatteryHealthUsesEveryPresentPack(t *testing.T) {
 		return samples[path], nil
 	}); err == nil {
 		t.Fatal("unreadable pack accepted")
+	}
+}
+
+func TestCollectNetworkUsesEachInterfacesLastSample(t *testing.T) {
+	const mib = 1 << 20
+	stubPlatform(t)
+	adapters := map[string]netAdapter{
+		"Ethernet": {Name: "Ethernet", IsDefault: true},
+		"Wi-Fi":    {Name: "Wi-Fi"},
+	}
+	var counters map[string]netCounter
+	var readErr error
+	readNetCountersFn = func() (map[string]netCounter, error) { return counters, readErr }
+
+	c := NewCollector(ProcessWatchOptions{})
+	start := time.Now()
+	// Wi-Fi moves 1 MiB/s throughout; poll reports whether it was read.
+	poll := func(second int, wifi bool) []NetworkStatus {
+		counters = map[string]netCounter{"Ethernet": {}}
+		if wifi {
+			counters["Wi-Fi"] = netCounter{rx: uint64(second) * mib, tx: uint64(second) * mib}
+		}
+		return c.collectNetwork(start.Add(time.Duration(second)*time.Second), adapters)
+	}
+	wifiRate := func(stats []NetworkStatus) (float64, bool) {
+		for _, n := range stats {
+			if n.Name == "Wi-Fi" {
+				return n.RxRateMBs, true
+			}
+		}
+		return 0, false
+	}
+
+	poll(0, true)
+	poll(1, false)
+	if rate, ok := wifiRate(poll(3, true)); !ok || rate != 1 {
+		t.Fatalf("after a skipped poll: rate = %v, listed = %v, want 1 MiB/s", rate, ok)
+	}
+
+	readErr = errors.New("counters unavailable")
+	poll(4, true)
+	readErr = nil
+	if rate, ok := wifiRate(poll(6, true)); !ok || rate != 1 {
+		t.Fatalf("after a failed poll: rate = %v, listed = %v, want 1 MiB/s", rate, ok)
+	}
+
+	// Consecutive polls more than the TTL apart still report a rate.
+	if rate, ok := wifiRate(poll(96, true)); !ok || rate != 1 {
+		t.Fatalf("long watch interval: rate = %v, listed = %v, want 1 MiB/s", rate, ok)
+	}
+
+	poll(100, false)
+	poll(150, false)
+	if rate, ok := wifiRate(poll(200, true)); ok {
+		t.Fatalf("an interface gone longer than the TTL has no baseline, got %v MiB/s", rate)
+	}
+	if rate, ok := wifiRate(poll(201, true)); !ok || rate != 1 {
+		t.Fatalf("after returning: rate = %v, listed = %v, want 1 MiB/s", rate, ok)
 	}
 }

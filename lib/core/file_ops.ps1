@@ -184,7 +184,7 @@ function Get-MoleChildSnapshot {
         $info = [Mole.SafePathIdentity]::Read($fullPath)
         $entries = $ParentSnapshot.Entries.Clone()
         $entries[$fullPath] = $info.Identity
-        return @{ Path = $fullPath; Entries = $entries; AllowLeafLink = $true }
+        return @{ Path = $fullPath; Entries = $entries; AllowLeafLink = $true; IsLink = $info.Link }
     }
     catch {
         Write-Debug "Could not bind child path: $Path - $_"
@@ -202,7 +202,6 @@ function Get-TreeItemsNoFollow {
         [switch]$SkipUnreadable
     )
 
-    $errorAction = if ($SkipUnreadable) { "SilentlyContinue" } else { "Stop" }
     $walkTimer = [Diagnostics.Stopwatch]::StartNew()
     $pending = New-Object System.Collections.Generic.Stack[string]
     $rootSnapshot = Get-MolePathSnapshot -Path $Path
@@ -213,14 +212,25 @@ function Get-TreeItemsNoFollow {
         if ($walkTimer.Elapsed.TotalSeconds -ge 15) { throw 'Cleanup walk timed out' }
         $directory = $pending.Pop()
         if (-not (Test-MolePathSnapshot $snapshots[$directory])) { throw "Directory changed: $directory" }
-        foreach ($item in @(Get-ChildItem -LiteralPath $directory -Force -ErrorAction $errorAction)) {
+        try {
+            $children = @(([System.IO.DirectoryInfo]::new($directory)).EnumerateFileSystemInfos())
+        }
+        catch {
+            if (-not $SkipUnreadable) { throw }
+            continue
+        }
+        foreach ($item in $children) {
             if ($walkTimer.Elapsed.TotalSeconds -ge 15) { throw 'Cleanup walk timed out' }
             $snapshot = Get-MoleChildSnapshot -ParentSnapshot $snapshots[$directory] -Path $item.FullName
             if (-not $snapshot) { $snapshot = Get-MolePathSnapshot -Path $item.FullName -AllowLeafLink }
             if (-not $snapshot) { throw "Unverified child: $($item.FullName)" }
+            $isDir = $item -is [System.IO.DirectoryInfo]
+            $item.PSObject.Properties.Add([psnoteproperty]::new('PSIsContainer', $isDir))
             $item.PSObject.Properties.Add([psnoteproperty]::new('MolePathSnapshot', $snapshot))
             $item
-            if ($item.PSIsContainer -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+            $isLink = ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or
+                      ($snapshot.ContainsKey('IsLink') -and $snapshot.IsLink)
+            if ($isDir -and -not $isLink) {
                 $snapshots[$item.FullName] = $snapshot
                 $pending.Push($item.FullName)
             }
@@ -269,26 +279,49 @@ function Get-PathSize {
         [Parameter(Mandatory)]
         [string]$Path
     )
-    
-    if (-not (Test-Path -LiteralPath $Path)) {
-        return 0
-    }
-    
+
     try {
-        if (Test-Path -LiteralPath $Path -PathType Container) {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) {
+            return 0
+        }
+
+        if ($item -is [System.IO.DirectoryInfo]) {
             # A linked directory's files are not Mole's to count.
-            if (Test-IsReparsePoint -Path $Path) {
+            if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
                 return 0
             }
-            $size = (Get-TreeItemsNoFollow -Path $Path -SkipUnreadable |
-                     Where-Object { -not $_.PSIsContainer } |
-                     Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue).Sum
-            if ($null -eq $size) { return 0 }
-            return [long]$size
+
+            $walkTimer = [Diagnostics.Stopwatch]::StartNew()
+            $pending = New-Object System.Collections.Generic.Stack[System.IO.DirectoryInfo]
+            $pending.Push($item)
+            [long]$total = 0
+
+            while ($pending.Count -gt 0) {
+                if ($walkTimer.Elapsed.TotalSeconds -ge 15) { return 0 }
+                $dir = $pending.Pop()
+                try {
+                    foreach ($entry in $dir.EnumerateFileSystemInfos()) {
+                        if ($walkTimer.Elapsed.TotalSeconds -ge 15) { return 0 }
+                        if ($entry -is [System.IO.DirectoryInfo]) {
+                            if (($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+                                $pending.Push($entry)
+                            }
+                        }
+                        else {
+                            $total += ([System.IO.FileInfo]$entry).Length
+                        }
+                    }
+                }
+                catch [System.UnauthorizedAccessException] { }
+                catch [System.IO.DirectoryNotFoundException] { }
+                catch [System.IO.PathTooLongException] { }
+            }
+
+            return $total
         }
-        else {
-            return (Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue).Length
-        }
+
+        return [long]$item.Length
     }
     catch {
         return 0

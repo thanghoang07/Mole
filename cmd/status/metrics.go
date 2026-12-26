@@ -175,8 +175,18 @@ const smartStatusFailing = "failing"
 // Raw platform samples. The platform files fill these; everything that turns
 // them into rates, rankings, and snapshots lives here so it can be tested on
 // any OS.
+type diskCounter struct {
+	read, write uint64
+}
+
 type netCounter struct {
 	rx, tx uint64
+}
+
+// netSample keeps an interface's counter together with the time it was read.
+type netSample struct {
+	netCounter
+	at time.Time
 }
 
 type netAdapter struct {
@@ -203,6 +213,7 @@ type procKey struct {
 const (
 	minNetworkSampleInterval = 100 * time.Millisecond
 	networkAdapterTTL        = 10 * time.Second
+	networkSampleTTL         = time.Minute
 	minProcessSampleWindow   = 250 * time.Millisecond
 	hardwareTTL              = 10 * time.Minute
 )
@@ -225,20 +236,17 @@ var (
 )
 
 type Collector struct {
-	hardware    HardwareInfo
-	lastHWAt    time.Time
-	hasHardware bool
+	lastHWAt time.Time
 
-	prevNet      map[string]netCounter
+	prevNet      map[string]netSample
 	lastNetAt    time.Time
 	rxHistoryBuf *RingBuffer
 	txHistoryBuf *RingBuffer
 	adapters     map[string]netAdapter
 	lastAdaptAt  time.Time
 
-	prevDiskRead  uint64
-	prevDiskWrite uint64
-	lastDiskAt    time.Time
+	prevDiskIO map[string]diskCounter
+	lastDiskAt time.Time
 
 	prevProcs    map[procKey]int64
 	lastProcAt   time.Time
@@ -281,7 +289,7 @@ type processEnrichment struct {
 
 func NewCollector(options ProcessWatchOptions) *Collector {
 	c := &Collector{
-		prevNet:        make(map[string]netCounter),
+		prevNet:        make(map[string]netSample),
 		rxHistoryBuf:   NewRingBuffer(NetworkHistorySize),
 		txHistoryBuf:   NewRingBuffer(NetworkHistorySize),
 		prevProcs:      make(map[procKey]int64),
@@ -351,8 +359,11 @@ func (c *Collector) collect(includeProcesses, full bool) (MetricsSnapshot, error
 
 	// Sample CPU before the other collectors start so their own work does not
 	// land in the usage window, the same ordering main uses (#1237).
-	var cpuErr error
+	// Sample CPU and memory before concurrent tasks so collectProcessesInto can
+	// reuse memStats.Total without a second GlobalMemoryStatusEx call.
+	var cpuErr, memErr error
 	collected.cpuStats, cpuErr = readCPUFunc()
+	collected.memStats, memErr = readMemoryFunc()
 
 	if full {
 		external, err := readExternalDrives()
@@ -367,7 +378,7 @@ func (c *Collector) collect(includeProcesses, full bool) (MetricsSnapshot, error
 
 	tasks := []func() error{
 		func() error { return cpuErr },
-		func() (err error) { collected.memStats, err = readMemoryFunc(); return },
+		func() error { return memErr },
 		func() (err error) { collected.diskStats, err = readDisksFunc(next.external); return },
 		func() error { collected.diskIO = c.collectDiskIO(now); return nil },
 		func() error { collected.netStats = c.collectNetwork(now, adapters); return nil },
@@ -393,7 +404,7 @@ func (c *Collector) collect(includeProcesses, full bool) (MetricsSnapshot, error
 			},
 		)
 	}
-	hwDue := full && (!c.hasHardware || now.Sub(c.lastHWAt) > hardwareTTL)
+	hwDue := full && (!c.hasEnrichment || now.Sub(c.lastHWAt) > hardwareTTL)
 	var hwStatic HardwareInfo
 	if hwDue {
 		tasks = append(tasks, func() error { hwStatic = readHardwareFunc(); return nil })
@@ -402,18 +413,23 @@ func (c *Collector) collect(includeProcesses, full bool) (MetricsSnapshot, error
 	mergeErr := collectConcurrently(tasks...)
 
 	if hwDue {
-		c.hardware = finishHardware(hwStatic, collected.memStats.Total, collected.diskStats)
+		// Keep the last measured capacities if this refresh missed either one.
+		hwStatic.TotalRAM = next.hardware.TotalRAM
+		hwStatic.DiskSize = next.hardware.DiskSize
+		next.hardware = hwStatic
 		c.lastHWAt = now
-		c.hasHardware = true
 	}
 
-	uptime := readUptimeFunc()
-	snapshot := c.snapshotFromMetrics(now, uptime, collected)
 	if full {
-		next.hardware = snapshot.Hardware
 		c.enrichment = next
 		c.hasEnrichment = true
 	}
+	// Only the machine identity needs the ten-minute cache. Every sample
+	// already reads memory and disks, including the first fast snapshot.
+	c.enrichment.hardware = finishHardware(c.enrichment.hardware, collected.memStats.Total, collected.diskStats)
+
+	uptime := readUptimeFunc()
+	snapshot := c.snapshotFromMetrics(now, uptime, collected)
 	c.applyEnrichment(&snapshot, collected.hasProcesses)
 	if collected.hasProcesses {
 		c.cacheProcessEnrichment(snapshot)
@@ -425,7 +441,7 @@ func finishHardware(hw HardwareInfo, totalRAM uint64, disks []DiskStatus) Hardwa
 	if totalRAM > 0 {
 		hw.TotalRAM = humanBytes(totalRAM)
 	}
-	if disk, ok := rootDisk(disks); ok && disk.Total > 0 {
+	if disk, ok := systemDisk(disks); ok && disk.Total > 0 {
 		hw.DiskSize = humanBytes(disk.Total)
 	}
 	return hw
@@ -464,10 +480,6 @@ func (c *Collector) snapshotFromMetrics(now time.Time, uptime uint64, collected 
 	c.watchMu.Unlock()
 
 	host, _ := os.Hostname()
-	var hw HardwareInfo
-	if c.hasHardware {
-		hw = c.hardware
-	}
 
 	return MetricsSnapshot{
 		CollectedAt:    now,
@@ -476,7 +488,6 @@ func (c *Collector) snapshotFromMetrics(now time.Time, uptime uint64, collected 
 		Uptime:         formatUptime(uptime),
 		UptimeSeconds:  uptime,
 		Procs:          c.processTotal,
-		Hardware:       hw,
 		HealthScore:    score,
 		HealthScoreMsg: scoreMsg,
 		CPU:            collected.cpuStats,
@@ -552,26 +563,33 @@ func (e processEnrichment) apply(snapshot *MetricsSnapshot) {
 // --- Disk I/O ---
 
 func (c *Collector) collectDiskIO(now time.Time) DiskIOStatus {
-	read, write, err := readDiskIOFunc()
+	counters, err := readDiskIOFunc()
 	if err != nil {
 		return DiskIOStatus{}
 	}
-	if c.lastDiskAt.IsZero() {
-		c.prevDiskRead, c.prevDiskWrite = read, write
-		c.lastDiskAt = now
+	// Compare only volumes present in both samples. A new or returning
+	// drive can already have a large byte count from before this interval.
+	prev, last := c.prevDiskIO, c.lastDiskAt
+	c.prevDiskIO, c.lastDiskAt = counters, now
+	if len(prev) == 0 {
 		return DiskIOStatus{}
 	}
-	elapsed := now.Sub(c.lastDiskAt).Seconds()
+
+	var read, write uint64
+	for name, cur := range counters {
+		if old, ok := prev[name]; ok {
+			read += counterDelta(cur.read, old.read)
+			write += counterDelta(cur.write, old.write)
+		}
+	}
+	elapsed := now.Sub(last).Seconds()
 	if elapsed <= 0 {
 		elapsed = 1
 	}
-	status := DiskIOStatus{
-		ReadRate:  float64(counterDelta(read, c.prevDiskRead)) / 1024 / 1024 / elapsed,
-		WriteRate: float64(counterDelta(write, c.prevDiskWrite)) / 1024 / 1024 / elapsed,
+	return DiskIOStatus{
+		ReadRate:  float64(read) / 1024 / 1024 / elapsed,
+		WriteRate: float64(write) / 1024 / 1024 / elapsed,
 	}
-	c.prevDiskRead, c.prevDiskWrite = read, write
-	c.lastDiskAt = now
-	return status
 }
 
 func counterDelta(current, previous uint64) uint64 {
@@ -590,7 +608,7 @@ func (c *Collector) primeNetworkCounters(now time.Time) {
 	}
 	c.lastNetAt = now
 	for name, v := range counters {
-		c.prevNet[name] = v
+		c.prevNet[name] = netSample{netCounter: v, at: now}
 	}
 }
 
@@ -625,10 +643,9 @@ func (c *Collector) collectNetwork(now time.Time, adapters map[string]netAdapter
 	if c.lastNetAt.IsZero() {
 		c.lastNetAt = now
 		for name, v := range counters {
-			c.prevNet[name] = v
+			c.prevNet[name] = netSample{netCounter: v, at: now}
 		}
 	}
-	elapsed := max(now.Sub(c.lastNetAt).Seconds(), minNetworkSampleInterval.Seconds())
 
 	var result []NetworkStatus
 	for name, cur := range counters {
@@ -639,9 +656,12 @@ func (c *Collector) collectNetwork(now time.Time, adapters map[string]netAdapter
 			continue
 		}
 		prev, ok := c.prevNet[name]
-		if !ok {
+		// The TTL bounds gaps for missing interfaces. Consecutive polls can
+		// be more than a minute apart with --watch --interval 1m or longer.
+		if !ok || (!prev.at.Equal(c.lastNetAt) && now.Sub(prev.at) > networkSampleTTL) {
 			continue
 		}
+		elapsed := max(now.Sub(prev.at), minNetworkSampleInterval).Seconds()
 		result = append(result, NetworkStatus{
 			Name:          name,
 			RxRateMBs:     float64(counterDelta(cur.rx, prev.rx)) / 1024 / 1024 / elapsed,
@@ -652,9 +672,16 @@ func (c *Collector) collectNetwork(now time.Time, adapters map[string]netAdapter
 		})
 	}
 
+	// A successful poll may omit one interface. Keep its counter and time
+	// together across short gaps, without retaining departed interfaces forever.
 	c.lastNetAt = now
+	for name, previous := range c.prevNet {
+		if now.Sub(previous.at) > networkSampleTTL {
+			delete(c.prevNet, name)
+		}
+	}
 	for name, v := range counters {
-		c.prevNet[name] = v
+		c.prevNet[name] = netSample{netCounter: v, at: now}
 	}
 
 	sort.Slice(result, func(i, j int) bool {
@@ -784,6 +811,16 @@ func parseProxyHost(raw string) string {
 	if raw == "" {
 		return ""
 	}
+	// An unescaped /, ? or # in the password ends the authority early, so the
+	// text before it is userinfo that would read as the host. Name no host then.
+	rest := raw
+	if _, after, ok := strings.Cut(rest, "://"); ok {
+		rest = after
+	}
+	if idx := strings.IndexAny(rest, "/?#"); idx != -1 && strings.Contains(rest[idx:], "@") {
+		return ""
+	}
+
 	target := raw
 	if !strings.Contains(target, "://") {
 		target = "http://" + target
@@ -827,12 +864,7 @@ func (c *Collector) collectProcessesInto(collected *collectedMetrics) error {
 	now := time.Now()
 	elapsed := now.Sub(c.lastProcAt)
 	logical := max(collected.cpuStats.LogicalCPU, 1)
-	// The memory task fills collected.memStats concurrently, so read the total
-	// here; GlobalMemoryStatusEx is a cheap call.
-	var totalMem uint64
-	if mem, err := readMemoryFunc(); err == nil {
-		totalMem = mem.Total
-	}
+	totalMem := collected.memStats.Total
 
 	collected.allProcs = processInfoFromSamples(samples, c.prevProcs, elapsed, logical, totalMem)
 	collected.hasProcesses = true

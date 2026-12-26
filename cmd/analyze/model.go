@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -75,6 +76,7 @@ type fileEntry struct {
 }
 
 type scanResult struct {
+	directory  fs.FileInfo
 	State      scanState
 	Entries    []dirEntry
 	LargeFiles []fileEntry
@@ -93,6 +95,7 @@ func (r scanResult) reusable() bool {
 }
 
 type historyEntry struct {
+	directory     fs.FileInfo
 	State         scanState
 	Path          string
 	Entries       []dirEntry
@@ -105,9 +108,11 @@ type historyEntry struct {
 	LargeOffset   int
 	NeedsRefresh  bool
 	IsOverview    bool
+	lastAccess    uint64
 }
 
 type liveScanStartMsg struct {
+	directory     fs.FileInfo
 	state         scanState
 	id            int64
 	path          string
@@ -167,6 +172,7 @@ type deleteProgressMsg struct {
 }
 
 type model struct {
+	directory           fs.FileInfo
 	scanState           scanState
 	scanTransient       bool // scanState != scanComplete because of a transient failure
 	path                string
@@ -186,11 +192,14 @@ type model struct {
 	currentPath         *atomic.Value
 	showLargeFiles      bool
 	isOverview          bool
+	deleteNotice        string
 	deleteConfirm       bool
 	deleteTarget        *dirEntry
+	deletePaths         []string // Exact rows shown for confirmation, in listing order.
 	deleting            bool
 	deleteCount         *int64
 	cache               map[string]historyEntry
+	cacheClock          uint64
 	largeSelected       int
 	largeOffset         int
 	overviewSizeCache   map[string]int64
@@ -321,7 +330,7 @@ func (m *model) moveEntrySelection(delta int) {
 	m.noteLiveCursorMove()
 	m.selected = next
 	if !m.inOverviewMode() {
-		m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), calculateViewport(m.height, false))
+		m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), m.listViewport(false))
 	}
 }
 
@@ -341,7 +350,7 @@ func (m *model) clampEntrySelection() {
 		m.offset = 0
 		return
 	}
-	m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), calculateViewport(m.height, false))
+	m.offset = adjustScrollOffset(m.offset, m.selected, len(m.entries), m.listViewport(false))
 }
 
 func (m *model) clampLargeSelection() {
@@ -356,7 +365,7 @@ func (m *model) clampLargeSelection() {
 	if m.largeSelected < 0 {
 		m.largeSelected = 0
 	}
-	m.largeOffset = adjustScrollOffset(m.largeOffset, m.largeSelected, len(m.largeFiles), calculateViewport(m.height, true))
+	m.largeOffset = adjustScrollOffset(m.largeOffset, m.largeSelected, len(m.largeFiles), m.listViewport(true))
 }
 
 func (m *model) removePathFromView(path string) {
@@ -492,8 +501,32 @@ func (m *model) resetEntryFilter() {
 	}
 }
 
+// Stat the open directory before enumeration. On Windows a path-based
+// os.Stat can defer looking up the file ID until SameFile, by which time
+// both paths could already refer to the replacement.
+func scanDirectoryInfo(path string) fs.FileInfo {
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	info, err := dir.Stat()
+	if closeErr := dir.Close(); err != nil || closeErr != nil || !info.IsDir() {
+		return nil
+	}
+	return info
+}
+
+func (entry historyEntry) directoryState() (same, unchanged bool) {
+	current := scanDirectoryInfo(entry.Path)
+	if entry.directory == nil || current == nil || !os.SameFile(entry.directory, current) {
+		return false, false
+	}
+	return true, entry.directory.ModTime().Equal(current.ModTime())
+}
+
 func snapshotFromModel(m model) historyEntry {
 	return historyEntry{
+		directory:     m.directory,
 		Path:          m.path,
 		State:         m.scanState,
 		Entries:       slices.Clone(m.entries),
@@ -521,6 +554,7 @@ func filterNonEmptyEntries(entries []dirEntry) []dirEntry {
 
 func historyEntryFromScanResult(path string, result scanResult, previous historyEntry, needsRefresh bool) historyEntry {
 	return historyEntry{
+		directory:     result.directory,
 		Path:          path,
 		State:         result.State,
 		Entries:       slices.Clone(result.Entries),
@@ -614,4 +648,71 @@ func newModel(path string, isOverview bool) model {
 		}
 	}
 	return m
+}
+
+// putCache stores a directory snapshot in the in-memory session cache and
+// evicts the least-recently-used unpinned entries when the cap is exceeded.
+func (m *model) putCache(path string, entry historyEntry) {
+	if path == "" {
+		return
+	}
+	if m.cache == nil {
+		m.cache = make(map[string]historyEntry)
+	}
+	m.cacheClock++
+	entry.lastAccess = m.cacheClock
+	m.cache[path] = entry
+	m.evictCacheIfNeeded()
+}
+
+// getCache returns a cached directory snapshot and updates its LRU recency.
+func (m *model) getCache(path string) (historyEntry, bool) {
+	if m.cache == nil {
+		return historyEntry{}, false
+	}
+	entry, ok := m.cache[path]
+	if !ok {
+		return historyEntry{}, false
+	}
+	m.cacheClock++
+	entry.lastAccess = m.cacheClock
+	m.cache[path] = entry
+	return entry, true
+}
+
+// evictCacheIfNeeded drops the least-recently-used non-pinned cache entries
+// until len(m.cache) <= maxInMemoryCacheEntries. The current directory and all
+// paths on the navigation history stack stay pinned.
+func (m *model) evictCacheIfNeeded() {
+	if len(m.cache) <= maxInMemoryCacheEntries {
+		return
+	}
+	pinned := make(map[string]struct{}, len(m.history)+1)
+	if m.path != "" {
+		pinned[m.path] = struct{}{}
+	}
+	for _, h := range m.history {
+		if h.Path != "" {
+			pinned[h.Path] = struct{}{}
+		}
+	}
+	for len(m.cache) > maxInMemoryCacheEntries {
+		var victim string
+		var oldest uint64
+		found := false
+		for path, entry := range m.cache {
+			if _, isPinned := pinned[path]; isPinned {
+				continue
+			}
+			if !found || entry.lastAccess < oldest || (entry.lastAccess == oldest && path < victim) {
+				victim = path
+				oldest = entry.lastAccess
+				found = true
+			}
+		}
+		if !found {
+			break
+		}
+		delete(m.cache, victim)
+	}
 }

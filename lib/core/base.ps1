@@ -204,7 +204,12 @@ $script:ProtectedPaths = @(
     "C:\ProgramData\Microsoft\Windows Defender"
     "$env:SYSTEMROOT"
     "$env:WINDIR"
-)
+    "$env:ProgramFiles"
+    "${env:ProgramFiles(x86)}"
+    $(if ($env:ProgramFiles) { "$env:ProgramFiles\Windows Defender" })
+    $(if (${env:ProgramFiles(x86)}) { "${env:ProgramFiles(x86)}\Windows Defender" })
+    $(if ($env:ProgramData) { "$env:ProgramData\Microsoft\Windows Defender" })
+) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 
 $script:ExactProtectedPaths = @(
     "$env:USERPROFILE" # Protect the user profile root without blocking targeted cache cleanup below it.
@@ -300,10 +305,18 @@ function Get-FreeSpace {
         Human-readable string (e.g., "100GB")
     #>
     param([string]$Drive = $env:SystemDrive)
-    
-    $disk = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$Drive'" -ErrorAction SilentlyContinue
-    if ($disk) {
-        return Format-ByteSize -Bytes $disk.FreeSpace
+
+    try {
+        $driveName = if ($Drive) { $Drive.Trim() } else { "" }
+        if ($driveName -match '^([A-Za-z]):?\\?$') {
+            $driveInfo = [System.IO.DriveInfo]::new($Matches[1])
+            if ($driveInfo.IsReady) {
+                return Format-ByteSize -Bytes $driveInfo.TotalFreeSpace
+            }
+        }
+    }
+    catch {
+        Write-Debug "Get-FreeSpace failed for '$Drive': $_"
     }
     return "Unknown"
 }
@@ -713,7 +726,13 @@ function Get-WhitelistState {
             $userPatterns = @(Get-Content -LiteralPath $script:Config.WhitelistFile -ErrorAction Stop)
             foreach ($pattern in $userPatterns) {
                 $pattern = $pattern.Trim()
-                if ($pattern -and -not $pattern.StartsWith('#')) { $patterns.Add($pattern) }
+                if ($pattern -and -not $pattern.StartsWith('#')) {
+                    $patterns.Add($pattern)
+                    $expanded = [Environment]::ExpandEnvironmentVariables($pattern)
+                    if ($expanded -and $expanded -ne $pattern) {
+                        $patterns.Add($expanded)
+                    }
+                }
             }
         }
         catch {
