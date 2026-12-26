@@ -92,7 +92,7 @@
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Command="{Binding ToggleLogCommand}" Content="Xem nhật ký chi tiết" Style="{StaticResource SecondaryBtn}"/>
-                    <Button Command="{Binding ApplyCommand}" Content="Chạy tối ưu…" Style="{StaticResource AccentBtn}" Margin="0"/>
+                    <Button Command="{Binding ApplyCommand}" Content="Chạy tối ưu…" Style="{StaticResource PrimaryBtn}" Margin="0"/>
                 </StackPanel>
             </Grid>
         </Border>

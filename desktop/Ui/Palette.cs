@@ -15,6 +15,19 @@ internal static class Palette
         return brush;
     }
 
+    // Semantic palette (same names and values as Ui/Styles.xaml)
+    public static readonly SolidColorBrush Canvas = Make(243, 246, 245);
+    public static readonly SolidColorBrush Ink = Make(24, 48, 43);
+    public static readonly SolidColorBrush InkSoft = Make(82, 102, 95);
+    public static readonly SolidColorBrush Used = Make(91, 122, 140);
+    public static readonly SolidColorBrush Reclaimable = Make(217, 162, 27);
+    public static readonly SolidColorBrush Free = Make(220, 229, 226);
+    public static readonly SolidColorBrush Action = Make(29, 91, 79);
+    public static readonly SolidColorBrush ActionHover = Make(23, 74, 64);
+    public static readonly SolidColorBrush Danger = Make(179, 38, 30);
+    public static readonly SolidColorBrush DangerHover = Make(143, 30, 24);
+    public static readonly SolidColorBrush Line = Make(211, 221, 218);
+
     public static readonly SolidColorBrush Gray100 = Make(243, 244, 246);
     public static readonly SolidColorBrush Gray300 = Make(209, 213, 219);
     public static readonly SolidColorBrush Gray500 = Make(107, 114, 128);

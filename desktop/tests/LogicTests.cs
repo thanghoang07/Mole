@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
+using System.Windows.Media;
 using Xunit;
 
 namespace DonDia.Tests;
@@ -328,8 +331,9 @@ public class JsonTests
 
     [Theory]
     [InlineData(512, "512 B")]
-    [InlineData(1536, "2 KiB")]
-    [InlineData(1048576, "1.0 MiB")]
+    [InlineData(1536, "2 KB")]
+    [InlineData(1048576, "1.0 MB")]
+    [InlineData(3221225472L, "3.00 GB")]
     public void FormatsBytes(long bytes, string expected)
     {
         using var _ = new CultureScope("en-US");
@@ -379,7 +383,7 @@ public class StructuredOutcomeTests
         var groups = CliOutcome.CleanGroups(line);
         Assert.Equal(2, groups.Count);
         Assert.Equal("User essentials > Error reports", groups[0].Id);
-        Assert.Equal("2 KiB · 3 mục", groups[0].Detail);
+        Assert.Equal("2 KB · 3 mục", groups[0].Detail);
         Assert.True(groups[1].Owner);
         Assert.All(groups, g => Assert.True(g.IsSelected));
         Assert.Empty(CliOutcome.CleanGroups("===RESULT==={"));
@@ -408,7 +412,7 @@ public class StructuredOutcomeTests
         Assert.Equal("Đã xóa 1000 B", rows[0].Text);
         Assert.Contains("dự kiến", rows[1].Text);
         Assert.StartsWith("Giữ lại", rows[2].Text);
-        Assert.Equal("Đã dọn 2 KiB", rows[3].Text);
+        Assert.Equal("Đã dọn 2 KB", rows[3].Text);
         Assert.StartsWith("Không chạy", rows[4].Text);
     }
 
@@ -436,5 +440,43 @@ public class StructuredOutcomeTests
         var warning = PurgeCatalog.PathsWarning("""{"entries":["D:\\Projects"],"missing":[],"scan_issues":[{"path":"D:\\Projects","reason":"time limit"}]}""");
         Assert.Contains("D:\\Projects", warning);
         Assert.Contains("time limit", warning);
+    }
+}
+
+public class PaletteTests
+{
+    [Theory]
+    [InlineData(nameof(Palette.Ink), nameof(Palette.Canvas))]
+    [InlineData(nameof(Palette.InkSoft), nameof(Palette.Canvas))]
+    [InlineData(nameof(Palette.InkSoft), "White")]
+    [InlineData(nameof(Palette.Ink), nameof(Palette.Reclaimable))]
+    [InlineData("White", nameof(Palette.Action))]
+    [InlineData("White", nameof(Palette.ActionHover))]
+    [InlineData("White", nameof(Palette.Danger))]
+    [InlineData("White", nameof(Palette.DangerHover))]
+    [InlineData(nameof(Palette.Danger), nameof(Palette.Canvas))]
+    public void TextPairsAreReadable(string foreground, string background)
+    {
+        var ratio = Contrast(ColorOf(foreground), ColorOf(background));
+        Assert.True(ratio >= 4.5, $"{foreground} on {background} contrast is {ratio:F2}, expected >= 4.5");
+    }
+
+    private static Color ColorOf(string name) => name == "White"
+        ? Colors.White
+        : ((SolidColorBrush)typeof(Palette).GetField(name, BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!).Color;
+
+    private static double Contrast(Color a, Color b)
+    {
+        double l1 = Luminance(a), l2 = Luminance(b);
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+    }
+
+    private static double Luminance(Color c) =>
+        0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+
+    private static double Linear(byte channel)
+    {
+        double s = channel / 255d;
+        return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
     }
 }

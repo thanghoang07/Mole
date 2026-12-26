@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -38,6 +39,17 @@ public abstract class PageViewModel : ObservableObject
 
     /// <summary>Text the shared log shows when this page opens; null keeps the page hint.</summary>
     public virtual string? LogText => null;
+
+    public virtual PageAction? PrimaryAction => null;
+    public virtual IReadOnlyList<PageAction> SecondaryActions => Array.Empty<PageAction>();
+    public virtual string? ActionHint => null;
+
+    protected void ActionsChanged()
+    {
+        Raise(nameof(PrimaryAction));
+        Raise(nameof(SecondaryActions));
+        Raise(nameof(ActionHint));
+    }
 
     public void Activate()
     {

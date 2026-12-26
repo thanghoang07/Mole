@@ -12,10 +12,10 @@ public sealed record Tool(
     string Action,
     string Command,
     string Icon,
+    int Section = 1,
     string? Apply = null,
     string? ExtraLabel = null,
-    string? ExtraCommand = null,
-    bool ApplyIsAccent = false);
+    string? ExtraCommand = null);
 
 public sealed class AppItem
 {

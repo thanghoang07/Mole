@@ -39,9 +39,9 @@ internal static class Format
 {
     public static string Bytes(long bytes)
     {
-        if (bytes >= 1073741824L) return $"{bytes / 1073741824d:N2} GiB";
-        if (bytes >= 1048576L) return $"{bytes / 1048576d:N1} MiB";
-        if (bytes >= 1024L) return $"{bytes / 1024d:N0} KiB";
+        if (bytes >= 1073741824L) return $"{bytes / 1073741824d:N2} GB";
+        if (bytes >= 1048576L) return $"{bytes / 1048576d:N1} MB";
+        if (bytes >= 1024L) return $"{bytes / 1024d:N0} KB";
         return $"{bytes} B";
     }
 }

@@ -28,6 +28,44 @@ public class ViewSmokeTests
             if (Application.Current.TryFindResource(field.Name) is SolidColorBrush xaml)
                 Assert.Equal(((SolidColorBrush)field.GetValue(null)!).Color, xaml.Color);
         }
+
+        var semantic = new[]
+        {
+            nameof(Palette.Canvas), nameof(Palette.Ink), nameof(Palette.InkSoft),
+            nameof(Palette.Used), nameof(Palette.Reclaimable), nameof(Palette.Free),
+            nameof(Palette.Action), nameof(Palette.ActionHover),
+            nameof(Palette.Danger), nameof(Palette.DangerHover), nameof(Palette.Line)
+        };
+        foreach (var name in semantic)
+        {
+            var xaml = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource(name));
+            var expected = (SolidColorBrush)typeof(Palette).GetField(name, BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+            Assert.Equal(expected.Color, xaml.Color);
+        }
+
+        Assert.Equal(Palette.Canvas.Color, Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("WindowBackground")).Color);
+        Assert.Null(Application.Current.TryFindResource("AccentBtn"));
+    });
+
+    [Fact]
+    public void SharedStylesAndComboBoxTemplateLoad() => RunSta(() =>
+    {
+        foreach (var key in new[] { "FocusRing", "PageTitle", "BodyText", "Caption", "SizeText", "SizeHero" })
+            Assert.IsType<Style>(Application.Current.TryFindResource(key));
+
+        var combo = new ComboBox { ItemsSource = new[] { "A", "B" }, SelectedIndex = 0 };
+        var window = new Window { Content = combo, Width = 300, Height = 120, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -20000 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.NotNull(combo.Template.FindName("PART_Popup", combo));
+            Assert.NotNull(combo.FocusVisualStyle);
+        }
+        finally
+        {
+            window.Close();
+        }
     });
 
     [Fact]

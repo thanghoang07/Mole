@@ -234,7 +234,7 @@ public class OverviewViewModelTests
     public void ResultsStayUntilTheNextPreview()
     {
         var vm = new OverviewViewModel(new FakeHost());
-        vm.SetCleanResults(new[] { new CleanResultRow("A", "x", "Đã xóa 1 KiB", false), new CleanResultRow("A", "y", "Giữ lại", true) },
+        vm.SetCleanResults(new[] { new CleanResultRow("A", "x", "Đã xóa 1 KB", false), new CleanResultRow("A", "y", "Giữ lại", true) },
             new[] { ("path identity unavailable", 2L) });
         Assert.True(vm.HasResults);
         Assert.Equal("Kết quả lần dọn gần nhất · 1/2 nhóm đã xử lý", vm.ResultsTitle);

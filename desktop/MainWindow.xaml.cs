@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -20,30 +21,33 @@ namespace DonDia;
 /// </summary>
 public partial class MainWindow : Window, IAppHost
 {
-    private readonly Tool[] tools =
+    internal static readonly Tool[] Tools =
     {
         new("Dọn tệp", "Dọn tệp", "Dọn bộ nhớ đệm, nhật ký và tệp tạm của tài khoản Windows.",
-            "", "Bước 1 · Quét xem trước", ToolCommand.Clean, "", "Bước 2 · Dọn dẹp…", "Đường dẫn bảo vệ", ToolCommand.Protect),
-        new("Gỡ ứng dụng", "Gỡ app", "Tìm kiếm, so sánh dung lượng và xem trước cách gỡ ứng dụng cùng thư mục còn sót.",
-            "Nhấn 'Quét ứng dụng' để tải danh sách ứng dụng Windows đã cài.", "Quét ứng dụng", ToolCommand.UninstallList, ""),
-        new("Tối ưu Windows", "Tối ưu", "Kiểm tra ổ đĩa và các tác vụ bảo trì mạng, bộ nhớ đệm theo quyền hiện tại.",
-            "Xem trước để biết bước nào có thể thực hiện với quyền hiện tại.", "Bước 1 · Xem trước", ToolCommand.Optimize, "", "Bước 2 · Chạy tối ưu…", null, null, ApplyIsAccent: true),
+            "", "", ToolCommand.Clean, "", Section: 1),
+        new("Gỡ ứng dụng", "Gỡ ứng dụng", "Tìm kiếm, so sánh dung lượng và xem trước cách gỡ ứng dụng cùng thư mục còn sót.",
+            "Nhấn 'Quét ứng dụng' để tải danh sách ứng dụng Windows đã cài.", "", ToolCommand.UninstallList, "", Section: 1),
+        new("Dọn dự án", "Dọn dự án", "Tìm thư mục build và bộ nhớ đệm nặng trong các dự án phát triển.",
+            "Nhấn 'Quét dự án' để tìm các thư mục build có thể dọn.", "", ToolCommand.PurgeList, "", Section: 1),
         new("Phân tích dung lượng", "Phân tích", "Xem trực quan dung lượng từng thư mục và các tệp lớn nhất trong thư mục bạn chọn.",
-            "Chọn thư mục hoặc ổ đĩa để phân tích.", "Chọn thư mục…", ToolCommand.Analyze, ""),
+            "Chọn thư mục hoặc ổ đĩa để phân tích.", "", ToolCommand.Analyze, "", Section: 2),
         new("Theo dõi hệ thống", "Hệ thống", "Theo dõi CPU, RAM, điểm sức khỏe, ổ đĩa, mạng và tiến trình theo thời gian thực.",
-            "Nhấn 'Bắt đầu theo dõi' để cập nhật số liệu trực tiếp.", "Bắt đầu theo dõi", ToolCommand.Status, ""),
-        new("Dọn dự án", "Dự án", "Tìm thư mục build và bộ nhớ đệm nặng trong các dự án phát triển.",
-            "Nhấn 'Quét dự án' để tìm các thư mục build có thể dọn.", "Quét dự án", ToolCommand.PurgeList, "", null, "Thư mục quét", ToolCommand.Paths),
+            "Nhấn 'Bắt đầu theo dõi' để cập nhật số liệu trực tiếp.", "", ToolCommand.Status, "", Section: 2),
+        new("Tối ưu Windows", "Tối ưu", "Kiểm tra ổ đĩa và các tác vụ bảo trì mạng, bộ nhớ đệm theo quyền hiện tại.",
+            "Xem trước để biết bước nào có thể thực hiện với quyền hiện tại.", "", ToolCommand.Optimize, "", Section: 3),
         new("Lịch sử", "Lịch sử", "Xem những thao tác Mole CLI đã ghi nhận trong nhật ký hệ thống.",
-            "Nhấn 'Đọc lịch sử' để xem các thao tác gần đây.", "Đọc lịch sử", ToolCommand.History, ""),
-        new("Quản lý CLI", "CLI", "Xem phiên bản, trợ giúp và quản lý bản CLI cài riêng trong LocalAppData.",
+            "Nhấn 'Đọc lịch sử' để xem các thao tác gần đây.", "Đọc lịch sử", ToolCommand.History, "", Section: 3),
+        new("Quản lý CLI", "Quản lý CLI", "Xem phiên bản, trợ giúp và quản lý bản CLI cài riêng trong LocalAppData.",
             "Cập nhật và gỡ chỉ áp dụng cho bản cài riêng trong LocalAppData. Nhánh my-gui được cập nhật qua Git.",
-            "Phiên bản & trợ giúp", ToolCommand.About, "", "Gỡ CLI cài riêng…", "Cập nhật CLI cài riêng…", ToolCommand.Update)
+            "Phiên bản và trợ giúp", ToolCommand.About, "", Section: 3,
+            Apply: "Gỡ CLI cài riêng…", ExtraLabel: "Cập nhật CLI cài riêng…", ExtraCommand: ToolCommand.Update)
     };
 
     private static readonly Visibility Hidden = Visibility.Collapsed;
 
     private readonly TaskGate gate = new();
+    private readonly ActionBarViewModel actionBar;
+    private readonly Dictionary<string, string> pageLogs = new();
     private List<CleanGroup> pendingCleanSelection = new();
     private readonly OverviewViewModel overview;
     private readonly Dictionary<string, (PageViewModel Model, FrameworkElement View)> pages;
@@ -55,29 +59,40 @@ public partial class MainWindow : Window, IAppHost
         InitializeComponent();
         bool isAdministrator = DetectPrivileges();
 
+        actionBar = new ActionBarViewModel(gate);
+        ActionBar.DataContext = actionBar;
+
         overview = new OverviewViewModel(this);
         var analyze = new AnalyzeViewModel(this);
+        Tool FindTool(string command) => Tools.Single(t => t.Command == command);
         pages = new()
         {
             [ToolCommand.Clean] = (overview, OverviewView),
             [ToolCommand.UninstallList] = (new UninstallViewModel(this), UninstallView),
-            [ToolCommand.Optimize] = (new OptimizeViewModel(this, isAdministrator), OptimizeView),
+            [ToolCommand.PurgeList] = (new PurgeViewModel(this), PurgeView),
             [ToolCommand.Analyze] = (analyze, AnalyzeView),
             [ToolCommand.Status] = (new StatusViewModel(this), StatusView),
-            [ToolCommand.PurgeList] = (new PurgeViewModel(this), PurgeView),
+            [ToolCommand.Optimize] = (new OptimizeViewModel(this, isAdministrator), OptimizeView),
+            [ToolCommand.History] = (new LogPageViewModel(this, FindTool(ToolCommand.History)), LogContainer),
+            [ToolCommand.About] = (new LogPageViewModel(this, FindTool(ToolCommand.About)), LogContainer),
         };
-        foreach (var (model, view) in pages.Values) view.DataContext = model;
+        foreach (var (model, view) in pages.Values)
+            if (view != LogContainer) view.DataContext = model;
         gate.PropertyChanged += (_, _) => OnGateChanged();
 
         overview.RefreshDisk();
         analyze.LoadQuickTargets();
-        Menu.ItemsSource = tools;
+        var menuView = new ListCollectionView(Tools);
+        menuView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(Tool.Section)));
+        Menu.ItemsSource = menuView;
         Menu.SelectedIndex = 0;
     }
 
     public TaskGate Gate => gate;
 
-    private Tool Current => Menu.SelectedIndex >= 0 && Menu.SelectedIndex < tools.Length ? tools[Menu.SelectedIndex] : tools[0];
+    private Tool Current => Menu.SelectedItem as Tool ?? Tools[0];
+
+    private bool IsLogPage => activePage is LogPageViewModel;
 
     private bool DetectPrivileges()
     {
@@ -87,10 +102,10 @@ public partial class MainWindow : Window, IAppHost
             using var identity = WindowsIdentity.GetCurrent();
             admin = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
             PrivBadgeBox.ToolTip = admin ? "Quyền: Quản trị viên (Administrator)" : "Quyền: Người dùng chuẩn";
-            PrivDot.Fill = admin ? Palette.Emerald500 : Palette.Gray500;
         }
         catch { }
-        PrivText.Text = admin ? "Admin" : "Chuẩn";
+        PrivText.Text = admin ? "Quyền: Quản trị" : "Quyền: Chuẩn";
+        PrivText.Foreground = admin ? Palette.Action : Palette.InkSoft;
         return admin;
     }
 
@@ -100,16 +115,22 @@ public partial class MainWindow : Window, IAppHost
         BusyBar.Visibility = gate.IsBusy ? Visibility.Visible : Visibility.Hidden;
     }
 
+    private void OnActionButtonVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false && sender is UIElement el && el.IsKeyboardFocusWithin)
+            Keyboard.Focus(PageContentHost);
+    }
+
     public void Report(string message, StatusKind kind)
     {
         Status.Text = message;
         StatusDot.Fill = kind switch
         {
-            StatusKind.Ready or StatusKind.Success => Palette.Emerald500,
-            StatusKind.Busy => Palette.Amber500,
-            StatusKind.Error => Palette.Red500,
-            StatusKind.Info => Palette.Sky600,
-            _ => Palette.Gray500
+            StatusKind.Ready or StatusKind.Success => Palette.Action,
+            StatusKind.Busy => Palette.Reclaimable,
+            StatusKind.Error => Palette.Danger,
+            StatusKind.Info => Palette.Used,
+            _ => Palette.InkSoft
         };
     }
 
@@ -126,41 +147,32 @@ public partial class MainWindow : Window, IAppHost
         SummaryDetail.Foreground = isError ? Palette.Red700 : Palette.Emerald700;
     }
 
+    private void UpdateLogToggle()
+    {
+        if (IsLogPage)
+        {
+            ToggleLogBtn.Visibility = Hidden;
+            return;
+        }
+        bool hasLog = showingLogOverlay || pageLogs.ContainsKey(Current.Command) || activePage?.LogText != null;
+        ToggleLogBtn.Visibility = hasLog ? Visibility.Visible : Hidden;
+        ToggleLogBtn.Content = showingLogOverlay ? "Quay lại trang" : "Xem nhật ký";
+    }
+
     private void ShowActiveToolView()
     {
         foreach (var (_, view) in pages.Values) view.Visibility = Hidden;
         LogContainer.Visibility = Hidden;
 
-        bool selfContained = pages.TryGetValue(Current.Command, out var page);
-        if (showingLogOverlay)
+        if (IsLogPage || showingLogOverlay)
         {
             LogContainer.Visibility = Visibility.Visible;
-            if (selfContained)
-            {
-                ActionBarGrid.Visibility = Visibility.Visible;
-                bool isClean = Current.Command == ToolCommand.Clean;
-                Scan.Visibility = isClean ? Visibility.Visible : Hidden;
-                Clean.Visibility = isClean ? Visibility.Visible : Hidden;
-                Extra.Visibility = Hidden;
-                if (!isClean) StepHint.Text = "";
-                ToggleLogBtn.Visibility = Visibility.Visible;
-            }
-            ToggleLogBtn.Content = "Quay lại giao diện chính";
-            return;
         }
-
-        if (selfContained)
+        else if (pages.TryGetValue(Current.Command, out var page))
         {
-            ActionBarGrid.Visibility = Hidden;
             page.View.Visibility = Visibility.Visible;
         }
-        else
-        {
-            ActionBarGrid.Visibility = Visibility.Visible;
-            Scan.Visibility = Visibility.Visible;
-            LogContainer.Visibility = Visibility.Visible;
-        }
-        ToggleLogBtn.Content = "Xem nhật ký chi tiết";
+        UpdateLogToggle();
     }
 
     private void ChangePage(object sender, SelectionChangedEventArgs e)
@@ -171,25 +183,13 @@ public partial class MainWindow : Window, IAppHost
 
         Heading.Text = tool.Title;
         Intro.Text = tool.Description;
-        ActionBarGrid.Visibility = activePage != null ? Hidden : Visibility.Visible;
-        Scan.Visibility = Visibility.Visible;
-        Scan.Content = tool.Action;
-
-        Clean.Content = tool.Apply;
-        Clean.Visibility = tool.Apply == null ? Hidden : Visibility.Visible;
-        Clean.Style = (Style)FindResource(tool.ApplyIsAccent ? "AccentBtn" : "DangerBtn");
-        Clean.IsEnabled = tool.Command == ToolCommand.About;
-
-        Extra.Content = tool.ExtraLabel;
-        Extra.Visibility = tool.ExtraLabel == null ? Hidden : Visibility.Visible;
-
-        StepHint.Text = "";
         SummaryBanner.Visibility = Hidden;
         showingLogOverlay = false;
-        ToggleLogBtn.Visibility = Hidden;
 
-        Log.Text = activePage?.LogText ?? tool.Hint;
+        Log.Text = activePage?.LogText ?? (pageLogs.TryGetValue(tool.Command, out var saved) ? saved : tool.Hint);
         ShowActiveToolView();
+
+        actionBar.Page = activePage;
 
         if (activePage != null) activePage.Activate();
         else Report("Sẵn sàng.", StatusKind.Ready);
@@ -197,22 +197,12 @@ public partial class MainWindow : Window, IAppHost
 
     public void ToggleLog()
     {
+        if (IsLogPage) return;
         showingLogOverlay = !showingLogOverlay;
         ShowActiveToolView();
     }
 
     private void ToggleLog_Click(object sender, RoutedEventArgs e) => ToggleLog();
-
-    private async void RunPrimary(object sender, RoutedEventArgs e) => await RunLoggedAsync(Current.Command);
-
-    private async void RunApply(object sender, RoutedEventArgs e) => await RunApplyAsync(Current.Command);
-
-    private async void RunExtra(object sender, RoutedEventArgs e)
-    {
-        var command = Current.ExtraCommand;
-        if (command != null && (command != ToolCommand.Update || Confirm("Cập nhật bản Mole CLI cài riêng trên máy?")))
-            await RunLoggedAsync(command);
-    }
 
     public async Task RunApplyAsync(string pageCommand)
     {
@@ -257,13 +247,11 @@ public partial class MainWindow : Window, IAppHost
     {
         if (!gate.TryEnter(ToolCommand.IsCancellable(command), lockNavigation: true)) return;
 
-        Clean.IsEnabled = Extra.IsEnabled = Scan.IsEnabled = false;
+        var pageCommand = Current.Command;
         overview.LockApply();
-        CancelBtn.Visibility = gate.Cancellable ? Visibility.Visible : Hidden;
-        CancelBtn.Content = "Hủy";
-        CancelBtn.IsEnabled = true;
         SummaryBanner.Visibility = Hidden;
         showingLogOverlay = true;
+        pageLogs[pageCommand] = "";
         ShowActiveToolView();
 
         Log.Text = "Đang khởi động công cụ…" + Environment.NewLine;
@@ -295,16 +283,10 @@ public partial class MainWindow : Window, IAppHost
             if (command is ToolCommand.Clean or ToolCommand.Optimize)
             {
                 ok &= CliOutcome.PreviewSucceeded(Log.Text + Environment.NewLine + resultLine);
-                Clean.IsEnabled = ok;
                 var totals = CliOutcome.ExtractCleanTotals(Log.Text);
                 if (command == ToolCommand.Clean)
                 {
                     overview.SetPreviewResult(ok, totals, ok ? CliOutcome.CleanGroups(resultLine) : null);
-                    Clean.IsEnabled = ok && overview.HasSelection;
-                    ActionBarGrid.Visibility = Visibility.Visible;
-                    Scan.Visibility = Visibility.Visible;
-                    Clean.Visibility = Visibility.Visible;
-                    ToggleLogBtn.Visibility = Visibility.Visible;
                     // A successful preview goes back to the page, where its groups are chosen.
                     if (ok && overview.HasGroups)
                     {
@@ -312,9 +294,6 @@ public partial class MainWindow : Window, IAppHost
                         ShowActiveToolView();
                     }
                 }
-                StepHint.Text = ok
-                    ? "Đã xem trước xong. Bạn có thể nhấn bước 2 để thực thi."
-                    : "Chưa đủ điều kiện mở khóa bước 2. Xem nhật ký chi tiết.";
 
                 var summaryLine = totals != null ? $"Có thể giải phóng {totals}." : CliOutcome.ExtractSummaryLine(Log.Text);
                 ShowSummary(
@@ -354,10 +333,9 @@ public partial class MainWindow : Window, IAppHost
         }
         finally
         {
+            pageLogs[pageCommand] = Log.Text;
             gate.Exit();
-            CancelBtn.Visibility = Hidden;
-            Scan.IsEnabled = Extra.IsEnabled = true;
-            if (Current.Command == ToolCommand.About) Clean.IsEnabled = true;
+            UpdateLogToggle();
         }
     }
 
@@ -379,7 +357,7 @@ public partial class MainWindow : Window, IAppHost
         {
             if (gate.Cancellable && gate.Cancel())
             {
-                CancelBtn.IsEnabled = false;
+                actionBar.Cancel.Refresh();
                 e.Handled = true;
             }
             else e.Handled = Run(activePage?.CancelShortcut);
@@ -395,7 +373,7 @@ public partial class MainWindow : Window, IAppHost
 
     private TextBox? FindSearchBox()
     {
-        if (activePage == null || !pages.TryGetValue(Current.Command, out var page)) return null;
+        if (activePage == null || IsLogPage || showingLogOverlay || !pages.TryGetValue(Current.Command, out var page)) return null;
         var style = (Style)FindResource("SearchBox");
         var pending = new Queue<DependencyObject>();
         pending.Enqueue(page.View);
@@ -406,11 +384,6 @@ public partial class MainWindow : Window, IAppHost
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) pending.Enqueue(VisualTreeHelper.GetChild(node, i));
         }
         return null;
-    }
-
-    private void CancelRunning_Click(object sender, RoutedEventArgs e)
-    {
-        if (gate.Cancel()) CancelBtn.IsEnabled = false;
     }
 
     public bool Confirm(string message) => MessageBox.Show(this, message, Current.Title,
@@ -435,7 +408,11 @@ public partial class MainWindow : Window, IAppHost
 
     public void DiskChanged() => overview.RefreshDisk();
 
-    public void ShowLog(string text) => Log.Text = text;
+    public void ShowLog(string text)
+    {
+        Log.Text = text;
+        UpdateLogToggle();
+    }
 
     public void RelaunchAsAdmin()
     {
@@ -476,6 +453,15 @@ public partial class MainWindow : Window, IAppHost
     private void ClearLog_Click(object sender, RoutedEventArgs e)
     {
         Log.Clear();
+        if (gate.IsBusy)
+        {
+            if (pageLogs.ContainsKey(Current.Command)) pageLogs[Current.Command] = "";
+        }
+        else
+        {
+            pageLogs.Remove(Current.Command);
+        }
+        UpdateLogToggle();
         Report("Đã xóa nội dung nhật ký.", StatusKind.Ready);
     }
 

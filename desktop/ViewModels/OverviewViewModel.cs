@@ -21,9 +21,9 @@ public sealed class OverviewViewModel : PageViewModel
     private Brush percentBrush = Palette.Slate900;
     private string driveName = "Ổ C: đã dùng";
     private string diskInfo = "Đang đọc dung lượng ổ đĩa...";
-    private string freeText = "-- GiB";
-    private string usedText = "-- GiB";
-    private string totalText = "-- GiB";
+    private string freeText = "-- GB";
+    private string usedText = "-- GB";
+    private string totalText = "-- GB";
     private Geometry? ring;
     private Brush ringBrush = Palette.Emerald500;
 
@@ -162,16 +162,16 @@ public sealed class OverviewViewModel : PageViewModel
             var total = drive.TotalSize;
             var used = total - free;
             var pct = total > 0 ? 100d * used / total : 0d;
-            const double GiB = 1073741824d;
+            const double GB = 1073741824d;
 
             DriveName = $"Ổ {drive.Name.TrimEnd('\\')} đã dùng";
-            DiskInfo = $"{free / GiB:N1} GiB trống trên tổng số {total / GiB:N1} GiB · Quy trình 2 bước an toàn";
+            DiskInfo = $"{free / GB:N1} GB trống trên tổng số {total / GB:N1} GB · Quy trình 2 bước an toàn";
             var brush = Palette.ForUsage(pct, Palette.Emerald500);
             RingBrush = brush;
             Ring = Arc(pct);
-            FreeText = $"{free / GiB:N1} GiB";
-            UsedText = $"{used / GiB:N1} GiB";
-            TotalText = $"{total / GiB:N1} GiB";
+            FreeText = $"{free / GB:N1} GB";
+            UsedText = $"{used / GB:N1} GB";
+            TotalText = $"{total / GB:N1} GB";
             PercentText = $"{pct:N0}%";
             PercentBrush = brush;
         }

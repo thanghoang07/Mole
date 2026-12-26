@@ -3,59 +3,94 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:DonDia.Views"
         xmlns:local="clr-namespace:DonDia"
-        Title="Dọn đĩa · Smart Care Hub" Width="1100" Height="720" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBackground}"
+        Title="Dọn đĩa" Width="1100" Height="720" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Canvas}"
         FontFamily="Segoe UI Variable Text, Segoe UI, Arial" Closing="OnClosing">
+
+    <Window.Resources>
+        <Style x:Key="MenuNavItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Margin" Value="8,1"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource InkSoft}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource Canvas}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Action}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="96"/>
+            <ColumnDefinition Width="168"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Smart Care Hub Compact Icon Rail -->
-        <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,1,0">
+        <!-- Left Navigation Rail -->
+        <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
             <DockPanel>
-                <!-- Brand Emblem -->
-                <StackPanel DockPanel.Dock="Top" Margin="0,18,0,12" HorizontalAlignment="Center">
-                    <Border Width="42" Height="42" CornerRadius="12" ToolTip="Dọn đĩa · Mole CLI (Windows)">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#10B981" Offset="0"/>
-                                <GradientStop Color="#0F766E" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <TextBlock Text="&#xE9F5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"
-                                   Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="Dọn đĩa" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Slate900}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
-                </StackPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Dọn đĩa" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{StaticResource Ink}" Margin="16,18,16,4"/>
 
-                <!-- Compact Privilege Badge at Rail Bottom -->
-                <Border DockPanel.Dock="Bottom" Name="PrivBadgeBox" Margin="10,6,10,14" Padding="6,7"
-                        Background="{StaticResource Slate50}" CornerRadius="10" BorderBrush="{StaticResource CardBorder}" BorderThickness="1"
-                        ToolTip="Quyền tài khoản đang chạy">
-                    <StackPanel HorizontalAlignment="Center">
-                        <Ellipse Name="PrivDot" Width="8" Height="8" Fill="{StaticResource Gray500}" HorizontalAlignment="Center"/>
-                        <TextBlock Name="PrivText" Text="Chuẩn" FontSize="10" Foreground="{StaticResource Gray600}" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                <Border DockPanel.Dock="Bottom" Name="PrivBadgeBox" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                        Padding="16,12" ToolTip="Quyền tài khoản đang chạy">
+                    <TextBlock Name="PrivText" Text="Quyền: Chuẩn" FontSize="12" Foreground="{StaticResource InkSoft}"
+                               TextTrimming="CharacterEllipsis"/>
                 </Border>
 
-                <!-- Icon Rail Navigation List -->
-                <ListBox Name="Menu" Background="Transparent" BorderThickness="0" Margin="8,2"
-                         ItemContainerStyle="{StaticResource NavItemStyle}"
-                         ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                <ListBox Name="Menu" Background="Transparent" BorderThickness="0" Margin="0,0,0,8"
+                         ItemContainerStyle="{StaticResource MenuNavItemStyle}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="ChangePage" AutomationProperties.Name="Danh mục công cụ">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.ContainerStyle>
+                                <Style TargetType="GroupItem">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GroupItem">
+                                                <ItemsPresenter Margin="0,14,0,0"/>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.ContainerStyle>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel HorizontalAlignment="Center" Width="70" ToolTip="{Binding Title}">
-                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"
-                                           HorizontalAlignment="Center"/>
-                                <TextBlock Text="{Binding ShortTitle}" FontSize="11" Margin="0,4,0,0"
-                                           HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
+                            <Grid ToolTip="{Binding Title}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="22"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding ShortTitle}" FontSize="13" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -63,107 +98,207 @@
         </Border>
 
         <!-- Main Workspace -->
-        <Grid Grid.Column="1" Margin="26,22,26,16">
+        <Grid Grid.Column="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Page Header -->
-            <Grid Grid.Row="0">
-                <StackPanel>
-                    <TextBlock Name="Heading" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Gray900}"/>
-                    <TextBlock Name="Intro" Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource Gray500}" TextWrapping="Wrap"/>
+            <Grid Grid.Row="0" Margin="24,20,24,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Page Header -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                    <TextBlock Name="Heading" Style="{StaticResource PageTitle}"/>
+                    <TextBlock Name="Intro" Margin="0,4,0,0" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" TextWrapping="Wrap"/>
                 </StackPanel>
-            </Grid>
 
-            <!-- Action Bar with Semantic Buttons & Step Hint -->
-            <Grid Name="ActionBarGrid" Grid.Row="1" Margin="0,16,0,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Name="Scan" Click="RunPrimary" Style="{StaticResource PrimaryBtn}"/>
-                    <Button Name="Clean" Click="RunApply" Style="{StaticResource DangerBtn}"/>
-                    <Button Name="CancelBtn" Click="CancelRunning_Click" Content="Dừng / Hủy" Style="{StaticResource SecondaryBtn}" Visibility="Collapsed"/>
-                    <Button Name="Extra" Click="RunExtra" Style="{StaticResource SecondaryBtn}"/>
-                    <TextBlock Name="StepHint" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12" Foreground="{StaticResource Gray500}" FontStyle="Italic"/>
-                </WrapPanel>
-                <Button Grid.Column="1" Name="ToggleLogBtn" Click="ToggleLog_Click" Content="Hiện nhật ký" Style="{StaticResource SmallBtn}" Visibility="Collapsed"/>
-            </Grid>
+                <!-- Indeterminate Busy Indicator -->
+                <ProgressBar Grid.Row="1" Name="BusyBar" Height="3" IsIndeterminate="True" Foreground="{StaticResource Action}" Background="{StaticResource Free}"
+                             BorderThickness="0" Margin="0,0,0,10" Visibility="Hidden"/>
 
-            <!-- Indeterminate Busy Indicator -->
-            <ProgressBar Grid.Row="2" Name="BusyBar" Height="3" IsIndeterminate="True" Foreground="{StaticResource Teal700}" Background="{StaticResource Gray200}"
-                         BorderThickness="0" Margin="0,0,0,10" Visibility="Hidden"/>
-
-            <!-- Compact Result Summary Banner (Clean / Optimize) -->
-            <Border Grid.Row="3" Name="SummaryBanner" Background="{StaticResource Emerald50}" BorderBrush="{StaticResource Emerald200}" BorderThickness="1"
-                    CornerRadius="8" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Name="SummaryIcon" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="16" Foreground="{StaticResource Emerald600}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Name="SummaryTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Emerald800}"/>
-                        <TextBlock Name="SummaryDetail" FontSize="12" Foreground="{StaticResource Emerald700}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Dynamic Content Host (Row 4) -->
-            <Grid Grid.Row="4">
-                <views:OverviewPage x:Name="OverviewView" Visibility="Collapsed"/>
-                <views:UninstallPage x:Name="UninstallView" Visibility="Collapsed"/>
-                <views:PurgePage x:Name="PurgeView" Visibility="Collapsed"/>
-                <views:OptimizePage x:Name="OptimizeView" Visibility="Collapsed"/>
-                <views:AnalyzePage x:Name="AnalyzeView" Visibility="Collapsed"/>
-                <views:StatusPage x:Name="StatusView" Visibility="Collapsed"/>
-
-
-                <!-- VIEW 5: Unified Light Console / Log Panel -->
-                <Border Name="LogContainer" Background="White" CornerRadius="8" BorderBrush="{StaticResource Gray200}" BorderThickness="1" Visibility="Collapsed">
+                <!-- Compact Result Summary Banner (Clean / Optimize) -->
+                <Border Grid.Row="2" Name="SummaryBanner" Background="{StaticResource Emerald50}" BorderBrush="{StaticResource Emerald200}" BorderThickness="1"
+                        CornerRadius="8" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="36"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-
-                        <Border Background="{StaticResource Gray100}" CornerRadius="7,7,0,0" BorderBrush="{StaticResource Gray200}" BorderThickness="0,0,0,1" Padding="12,0">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Teal700}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray700}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <Button Name="CopyLogBtn" Click="CopyLog_Click" Content="Sao chép" Style="{StaticResource SmallBtn}"/>
-                                    <Button Name="ClearLogBtn" Click="ClearLog_Click" Content="Xóa" Style="{StaticResource SmallBtn}"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-
-                        <local:LogView Grid.Row="1" x:Name="Log" AutomationProperties.Name="Kết quả"
-                                 VerticalScrollBarVisibility="Auto" Padding="14"
-                                 FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
-                                 Background="{StaticResource Neutral50}" Foreground="{StaticResource Gray800}" BorderThickness="0"
-                                 CaretBrush="{StaticResource Teal700}" SelectionBrush="{StaticResource Emerald200}"/>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Name="SummaryIcon" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" Foreground="{StaticResource Emerald600}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Name="SummaryTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Emerald800}"/>
+                            <TextBlock Name="SummaryDetail" FontSize="12" Foreground="{StaticResource Emerald700}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- Dynamic Content Host -->
+                <Grid Grid.Row="3" Name="PageContentHost" Focusable="True" FocusVisualStyle="{x:Null}">
+                    <views:OverviewPage x:Name="OverviewView" Visibility="Collapsed"/>
+                    <views:UninstallPage x:Name="UninstallView" Visibility="Collapsed"/>
+                    <views:PurgePage x:Name="PurgeView" Visibility="Collapsed"/>
+                    <views:OptimizePage x:Name="OptimizeView" Visibility="Collapsed"/>
+                    <views:AnalyzePage x:Name="AnalyzeView" Visibility="Collapsed"/>
+                    <views:StatusPage x:Name="StatusView" Visibility="Collapsed"/>
+
+                    <!-- Unified Light Console / Log Panel -->
+                    <Border Name="LogContainer" Background="White" CornerRadius="8" BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="36"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Border Background="{StaticResource Canvas}" CornerRadius="7,7,0,0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,0">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Action}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Name="CopyLogBtn" Click="CopyLog_Click" Content="Sao chép" Style="{StaticResource SmallBtn}"/>
+                                        <Button Name="ClearLogBtn" Click="ClearLog_Click" Content="Xóa" Style="{StaticResource SmallBtn}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <local:LogView Grid.Row="1" x:Name="Log" AutomationProperties.Name="Kết quả"
+                                     VerticalScrollBarVisibility="Auto" Padding="14"
+                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
+                                     Background="{StaticResource Neutral50}" Foreground="{StaticResource Ink}" BorderThickness="0"
+                                     CaretBrush="{StaticResource Action}" SelectionBrush="{StaticResource Free}"/>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
 
-            <!-- Bottom Status Footer -->
-            <Border Grid.Row="5" BorderBrush="{StaticResource Gray200}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0">
+            <!-- Fixed Bottom Action Bar -->
+            <Border Grid.Row="1" Name="ActionBar" MinHeight="59" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,12">
                 <Grid>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Emerald500}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <TextBlock Name="Status" FontSize="12.5" Foreground="{StaticResource Gray600}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Hint (13 Ink) above Status (12 InkSoft) -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock Name="ActionHintText" Text="{Binding Hint}" FontSize="13" Foreground="{StaticResource Ink}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Hint}" Margin="0,0,0,2">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Hint}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Hint}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Grid VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Ellipse Grid.Column="0" Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Action}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Name="Status" FontSize="12" Foreground="{StaticResource InkSoft}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Right: ToggleLogBtn, Secondary buttons, then single slot for Cancel / Safe / Danger -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Name="ToggleLogBtn" Click="ToggleLog_Click" Content="Xem nhật ký"
+                                Style="{StaticResource SecondaryBtn}" Visibility="Collapsed"
+                                IsVisibleChanged="OnActionButtonVisibleChanged"
+                                ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+
+                        <ItemsControl ItemsSource="{Binding Secondary}" IsTabStop="False" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding Command}"
+                                            IsVisibleChanged="OnActionButtonVisibleChanged"
+                                            ToolTip="{Binding Label}"
+                                            AutomationProperties.Name="{Binding Label}">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Kind}" Value="Danger">
+                                                        <Setter Property="Foreground" Value="{StaticResource Danger}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <TextBlock Text="{Binding Label}" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Grid>
+                            <Button Name="CancelActionBtn"
+                                    Command="{Binding Cancel}"
+                                    Style="{StaticResource SecondaryBtn}"
+                                    Margin="0"
+                                    Visibility="{Binding ShowCancel, Converter={StaticResource BoolToVis}}"
+                                    IsVisibleChanged="OnActionButtonVisibleChanged"
+                                    ToolTip="{Binding CancelLabel}"
+                                    AutomationProperties.Name="{Binding CancelLabel}">
+                                <TextBlock Text="{Binding CancelLabel}" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+
+                            <Button Name="SafeActionBtn"
+                                    Command="{Binding RunSafe}"
+                                    Margin="0"
+                                    IsVisibleChanged="OnActionButtonVisibleChanged"
+                                    ToolTip="{Binding SafeAction.Label}"
+                                    AutomationProperties.Name="{Binding SafeAction.Label}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SafeAction}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <TextBlock Text="{Binding SafeAction.Label}" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+
+                            <Button Name="DangerActionBtn"
+                                    Command="{Binding RunDanger}"
+                                    Margin="0"
+                                    IsVisibleChanged="OnActionButtonVisibleChanged"
+                                    ToolTip="{Binding DangerAction.Label}"
+                                    AutomationProperties.Name="{Binding DangerAction.Label}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource DangerBtn}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DangerAction}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <TextBlock Text="{Binding DangerAction.Label}" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                            </Button>
+                        </Grid>
                     </StackPanel>
                 </Grid>
             </Border>
