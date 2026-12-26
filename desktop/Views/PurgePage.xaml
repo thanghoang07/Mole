@@ -7,8 +7,8 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Top Stats + Search & Sort Toolbar -->
@@ -62,7 +62,7 @@
                      Foreground="{StaticResource Action}" Background="{StaticResource Free}" BorderThickness="0" Margin="0,0,0,6"/>
 
         <!-- Paths file warning: the scan fell back to the default folders or skipped one -->
-        <Border Grid.Row="2" Background="{StaticResource Amber50}" BorderBrush="{StaticResource Amber200}" BorderThickness="1" CornerRadius="8"
+        <Border Grid.Row="2" Background="{StaticResource Amber50}" BorderBrush="{StaticResource Amber200}" BorderThickness="1" CornerRadius="4"
                 Padding="12,8" Margin="0,0,0,8" Visibility="{Binding HasPathsWarning, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -70,45 +70,16 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Amber700}"
+                <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Amber800}"
                            VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBlock Grid.Column="1" Text="{Binding PathsWarning}" ToolTip="{Binding PathsWarning}" MaxHeight="36" TextTrimming="CharacterEllipsis" FontSize="12.5" Foreground="{StaticResource Amber800}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding PathsWarning}" ToolTip="{Binding PathsWarning}" MaxHeight="36" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{StaticResource Amber800}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <Button Grid.Column="2" Command="{Binding PathsCommand}" Content="&#xE8B7;  Sửa thư mục quét" AutomationProperties.Name="Sửa thư mục quét"
                         FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}" Margin="10,0,0,0"/>
             </Grid>
         </Border>
 
-        <!-- Selected project's drive bar (full width, shown only when HasDrive and page is tall enough) -->
-        <Grid Grid.Row="3" x:Name="DriveSection">
-            <StackPanel Margin="0,0,0,8" Visibility="{Binding HasDrive, Converter={StaticResource BoolToVis}}">
-                <Grid Margin="0,0,0,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Column="0" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}"
-                               TextTrimming="CharacterEllipsis" Margin="0,0,12,0" VerticalAlignment="Center"
-                               ToolTip="{Binding DriveUsedTooltip}">
-                        <Run Text="{Binding DriveUsedPrefix, Mode=OneWay}"/><Run Text="{Binding DriveUsedSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
-                    </TextBlock>
-
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Sắp đầy" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
-                                   VerticalAlignment="Center" Margin="0,0,10,0"
-                                   Visibility="{Binding IsNearlyFull, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" VerticalAlignment="Center">
-                            <Run Text="{Binding DriveFreeSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/><Run Text=" trống / "/><Run Text="{Binding DriveTotalSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
-                        </TextBlock>
-                    </StackPanel>
-                </Grid>
-
-                <local:DiskBar Drive="{Binding Drive}" Segments="{Binding Segments}"/>
-            </StackPanel>
-        </Grid>
-
         <!-- Master-Detail Body -->
-        <Grid Grid.Row="4">
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.25*"/>
                 <ColumnDefinition Width="1*"/>
@@ -117,7 +88,8 @@
             <!-- Left: Projects List (flat rows, no card corners) -->
             <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,0,1" ClipToBounds="True">
                 <Grid>
-                    <ListBox ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" IsEnabled="{Binding IsListEnabled}" BorderThickness="0" Background="Transparent"
+                    <ListBox x:Name="ProjectsList" ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" IsEnabled="{Binding IsListEnabled}" BorderThickness="0" Background="Transparent"
+                             SelectionChanged="OnProjectSelectionChanged"
                              HorizontalContentAlignment="Stretch"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              AutomationProperties.Name="Danh sách dự án có thể dọn"
@@ -237,6 +209,35 @@
                     </Grid>
                 </ScrollViewer>
             </Border>
+        </Grid>
+
+        <!-- Selected project's drive bar (full width below list and detail body, shown only when HasDrive and page is tall enough) -->
+        <Grid Grid.Row="4" x:Name="DriveSection">
+            <StackPanel Margin="0,8,0,0" Visibility="{Binding HasDrive, Converter={StaticResource BoolToVis}}">
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}"
+                               TextTrimming="CharacterEllipsis" Margin="0,0,12,0" VerticalAlignment="Center"
+                               ToolTip="{Binding DriveUsedTooltip}">
+                        <Run Text="{Binding DriveUsedPrefix, Mode=OneWay}"/><Run Text="{Binding DriveUsedSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
+                    </TextBlock>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Sắp đầy" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
+                                   VerticalAlignment="Center" Margin="0,0,10,0"
+                                   Visibility="{Binding IsNearlyFull, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" VerticalAlignment="Center">
+                            <Run Text="{Binding DriveFreeSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/><Run Text=" trống / "/><Run Text="{Binding DriveTotalSize, Mode=OneWay}" FontFamily="Bahnschrift, Segoe UI" Foreground="{StaticResource Ink}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+
+                <local:DiskBar Drive="{Binding Drive}" Segments="{Binding Segments}"/>
+            </StackPanel>
         </Grid>
     </Grid>
 </UserControl>

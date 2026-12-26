@@ -15,6 +15,7 @@ public sealed class AnalyzeViewModel : PageViewModel
 
     private readonly ScanSlot scan = new();
     private readonly Stack<string> history = new();
+    private readonly PageAction[] browseSecondary;
     private bool loading;
     private string? rootPath;
     private List<AnalyzeRow> entries = new();
@@ -28,7 +29,7 @@ public sealed class AnalyzeViewModel : PageViewModel
     private IReadOnlyList<QuickTargetItem> quickTargets = Array.Empty<QuickTargetItem>();
     private IReadOnlyList<Crumb> breadcrumbs = Array.Empty<Crumb>();
     private string pathText = "Chọn ổ đĩa hoặc thư mục ở trên để bắt đầu phân tích";
-    private string metaText = "Nhấn đúp vào thư mục để đi sâu vào bên trong · Nhấn đúp tệp để mở trong Explorer";
+    private string metaText = "Nhấn đúp vào thư mục để đi sâu, nhấn đúp tệp để mở trong Explorer";
 
     public AnalyzeViewModel(IAppHost host) : base(host)
     {
@@ -40,6 +41,8 @@ public sealed class AnalyzeViewModel : PageViewModel
         OpenCommand = Command(OpenInExplorer, () => canOpen);
         SwitchTabCommand = Command(p => { if (p is string tag) SwitchMode(tag); });
         NavigateCommand = Command(p => { if (p is string path && Directory.Exists(path) && !SamePath(path, rootPath)) _ = ScanAsync(path, pushHistory: true); });
+
+        browseSecondary = new[] { new PageAction("Chọn thư mục…", BrowseCommand, ActionKind.Safe) };
     }
 
     public RelayCommand QuickTargetCommand { get; }
@@ -51,6 +54,7 @@ public sealed class AnalyzeViewModel : PageViewModel
     public RelayCommand SwitchTabCommand { get; }
     public RelayCommand NavigateCommand { get; }
     public override System.Windows.Input.ICommand? CancelShortcut => loading ? CancelCommand : null;
+    public override IReadOnlyList<PageAction> SecondaryActions => browseSecondary;
 
     public IReadOnlyList<QuickTargetItem> QuickTargets { get => quickTargets; private set => Set(ref quickTargets, value); }
     public IReadOnlyList<AnalyzeRow> Rows { get => rows; private set => Set(ref rows, value); }
@@ -258,7 +262,7 @@ public sealed class AnalyzeViewModel : PageViewModel
         var report = AnalyzeReport.Parse(json);
         rootPath = report.RootPath;
         PathText = rootPath;
-        MetaText = $"Tổng dung lượng: {Format.Bytes(report.TotalSize)}  ·  {report.StatusText}";
+        MetaText = $"Tổng dung lượng: {Format.Bytes(report.TotalSize)}, {report.StatusText}";
         bool hasRoot = !string.IsNullOrWhiteSpace(rootPath);
         SetNavigation(history.Count > 0,
             hasRoot && Directory.GetParent(rootPath.TrimEnd('\\', '/')) != null,

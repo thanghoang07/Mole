@@ -4,12 +4,12 @@
 
 | Mục | Thao tác |
 | --- | --- |
-| Dọn tệp | Xem trước, dọn và sửa danh sách đường dẫn bảo vệ. |
-| Gỡ ứng dụng | Chọn một ứng dụng, xem phương thức gỡ và xác nhận. |
-| Tối ưu Windows | Xem trước rồi chạy các tác vụ bảo trì với quyền hiện tại. |
+| Dọn tệp | Quét để xem dung lượng có thể lấy lại, chọn nhóm rồi dọn, hoặc sửa danh sách thư mục bảo vệ. |
+| Gỡ ứng dụng | Chọn một ứng dụng, xem trước lệnh gỡ cùng thư mục còn sót rồi xác nhận. |
+| Dọn dự án | Chọn dự án, xem thanh ổ đĩa và các thư mục build có thể dọn rồi xác nhận. Có thể sửa thư mục quét. |
 | Phân tích dung lượng | Chọn thư mục hoặc ổ đĩa để xem dung lượng từng mục và các tệp lớn. |
-| Theo dõi hệ thống | Xem CPU, RAM, mạng, ổ đĩa và tiến trình cho đến khi nhấn Dừng theo dõi. |
-| Dọn dự án | Chọn dự án, xem các thư mục có thể dọn và xác nhận. Có thể sửa thư mục quét. |
+| Theo dõi hệ thống | Xem CPU, RAM, sức khỏe hệ thống, ổ đĩa, mạng và tiến trình; tạm dừng hoặc tiếp tục từ thanh hành động. |
+| Tối ưu Windows | Kiểm tra rồi chạy các bước bảo trì với quyền hiện tại. |
 | Lịch sử | Đọc các thao tác gần đây từ nhật ký CLI. |
 | Quản lý CLI | Xem phiên bản, trợ giúp, cập nhật hoặc gỡ bản cài riêng tại `%LOCALAPPDATA%\Programs\mole-cli`. |
 
@@ -25,18 +25,19 @@ dotnet run --project desktop/DonDia.csproj -c Release
 
 Sau lần build đầu tiên, bạn có thể mở trực tiếp `desktop/bin/Release/net10.0-windows/DonDia.exe`. Giữ thư mục build bên trong bản clone để ứng dụng tìm thấy `mole.ps1`.
 
-Chọn **Quét xem trước** để chạy `clean --dry-run`. Xem nhật ký rồi chọn **Dọn dẹp…** nếu muốn thực hiện. Khi bạn xác nhận, CLI quét lại và dọn các mục đủ điều kiện khi đó. Ứng dụng dùng quyền của tài khoản đang chạy.
+Chọn **Quét** để chạy `clean --dry-run` và xem dung lượng ước tính trên thanh ổ đĩa. Tick hoặc bỏ chọn từng nhóm muốn giữ lại, rồi chọn **Dọn …** ở thanh hành động dưới cùng nếu muốn thực hiện. Khi bạn xác nhận, CLI quét lại và chỉ dọn các nhóm đã chọn. Ứng dụng dùng quyền của tài khoản đang chạy.
 
 ## Cấu trúc mã
 
 | Thư mục / tệp | Vai trò |
 | --- | --- |
 | `MainWindow.xaml.cs` | Khung cửa sổ (`IAppHost`): điều hướng, thanh hành động và nhật ký chung, thanh trạng thái, chạy các tác vụ ghi nhật ký (Dọn tệp, Lịch sử, Quản lý CLI). |
-| `Views/` + `ViewModels/` | Mỗi trang có giao diện riêng là một UserControl gắn với một ViewModel: `Overview` (Dọn tệp), `Uninstall`, `Optimize`, `Purge`, `Analyze`, `Status`. ViewModel không chạm vào control nên test được. |
-| `Core/` | Logic không chạm vào control: khởi chạy tiến trình (`MoleProcess`, `ScanSlot`, `TaskGate` cho tác vụ chạy một lúc một cái), tên tác vụ (`ToolCommand`), các bộ đọc JSON và nhật ký CLI. |
-| `Ui/` | `Styles.xaml` (style dùng chung, nạp trong `App.xaml`), `Palette.cs` (brush đã Freeze), `Mvvm.cs` (`ObservableObject`, `RelayCommand`), `Sparkline.cs`. |
+| `Views/` + `ViewModels/` | Mỗi trang có giao diện riêng là một UserControl gắn với một ViewModel: `Overview` (Dọn tệp), `Uninstall`, `Purge`, `Analyze`, `Status`, `Optimize`, cùng `ActionBarViewModel` (thanh hành động dùng chung ở đáy cửa sổ, tự khóa 600 ms khi nút nguy hiểm hoặc nút Hủy vừa hiện). ViewModel không chạm vào control nên test được. |
+| `Core/` | Logic không chạm vào control: khởi chạy tiến trình (`MoleProcess`, `ScanSlot`, `TaskGate` cho tác vụ chạy một lúc một cái), tên tác vụ (`ToolCommand`), tính bố cục thanh ổ đĩa (`DiskBarLayout`, `DriveSpace`), các bộ đọc JSON và nhật ký CLI. |
+| `Ui/` | `Styles.xaml` (style dùng chung, nạp trong `App.xaml`), `Palette.cs` (brush đã Freeze), `Mvvm.cs` (`ObservableObject`, `RelayCommand`), `DiskBar.cs` (thanh ổ đĩa hai tầng), `Sparkline.cs`, `LogView.cs`. |
+| `docs/` | Tài liệu thiết kế giao diện của ứng dụng desktop (`docs/2026-12-26-ui-disk-bar-design.md`). |
 | `tools.ps1` | Cầu nối PowerShell giữa ứng dụng và Mole CLI. |
-| `tests/` | Test xUnit cho `Core/` và cho hợp đồng với `tools.ps1` và `bin/*.ps1`. |
+| `tests/` | Test xUnit cho `Core/`, ViewModel, smoke test giao diện và hợp đồng với `tools.ps1`, `bin/*.ps1`. |
 
 Thêm tác vụ mới cho cầu nối: khai báo trong `ValidateSet` và `switch` của `tools.ps1`, rồi thêm hằng vào `Core/ToolCommand.cs`. Test hợp đồng sẽ báo nếu thiếu một bên.
 
@@ -60,7 +61,7 @@ dotnet build desktop/DonDia.csproj -c Release
 dotnet test desktop/tests/DonDia.Tests.csproj
 ```
 
-Nếu Git báo xung đột, giải quyết các tệp được liệt kê trước khi build. Mở ứng dụng, thử **Quét xem trước**, rồi chạy `git push origin my-gui` để cập nhật fork.
+Nếu Git báo xung đột, giải quyết các tệp được liệt kê trước khi build. Mở ứng dụng, thử **Quét**, rồi chạy `git push origin my-gui` để cập nhật fork.
 
 ## Kết quả có cấu trúc
 

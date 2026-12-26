@@ -100,7 +100,7 @@ public class UninstallCatalogTests
         Assert.Equal("Trình gỡ mặc định", app.Method);
         Assert.Equal(0, app.SizePercent);
         Assert.False(app.IsStore);
-        Assert.Same(Palette.Gray100, app.BadgeBg);
+        Assert.Same(Palette.Canvas, app.BadgeBg);
     }
 
     [Fact]
@@ -110,6 +110,8 @@ public class UninstallCatalogTests
         Assert.Equal(3, apps.Count);
         var foo = apps.Single(a => a.Name == "Foo");
         Assert.True(foo.IsStore);
+        Assert.Same(Palette.Free, foo.BadgeBg);
+        Assert.Same(Palette.Action, foo.BadgeFg);
         Assert.Equal("Contoso, v1.0", foo.PublisherLine);
         Assert.Equal(100, foo.SizePercent);
         Assert.Equal(3, apps.Single(a => a.Name == "alpha").SizePercent); // floor for tiny apps
@@ -124,6 +126,27 @@ public class UninstallCatalogTests
         Assert.Equal(new[] { "Foo" }, UninstallCatalog.Filter(apps, " ", UninstallCatalog.SourceStore, UninstallCatalog.SortBySize).Select(a => a.Name));
         Assert.Equal(new[] { "alpha" }, UninstallCatalog.Filter(apps, " MSIEXEC ", UninstallCatalog.SourceAll, UninstallCatalog.SortBySize).Select(a => a.Name));
         Assert.Equal(new[] { "Bravo", "alpha", "Foo" }, UninstallCatalog.Filter(apps, "", UninstallCatalog.SourceAll, UninstallCatalog.SortByPublisher).Select(a => a.Name));
+    }
+
+    [Fact]
+    public void FormatsPositiveSizesAndKeepsCliTextOnlyWhenSizeKbIsZero()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var apps = UninstallCatalog.Parse("""
+            [
+              {"id":"reg:A","name":"Big","size_kb":846746,"size_text":"826.9MB"},
+              {"id":"reg:B","name":"Huge","size_kb":177199333,"size_text":"168.99GB"},
+              {"id":"reg:C","name":"ZeroWithText","size_kb":0,"size_text":"< 1 MB"},
+              {"id":"reg:D","name":"MissingWithText","size_text":"42 B"},
+              {"id":"reg:E","name":"ZeroEmpty","size_kb":0,"size_text":""}
+            ]
+            """);
+
+        Assert.Equal(Format.Bytes(846746L * 1024L), apps[0].SizeText);
+        Assert.Equal(Format.Bytes(177199333L * 1024L), apps[1].SizeText);
+        Assert.Equal("< 1 MB", apps[2].SizeText);
+        Assert.Equal("42 B", apps[3].SizeText);
+        Assert.Equal("—", apps[4].SizeText);
     }
 }
 
@@ -172,6 +195,29 @@ public class PurgeCatalogTests
         var projects = PurgeCatalog.Parse(Projects);
         Assert.Equal(new[] { "web" }, PurgeCatalog.Filter(projects, "NODE_", PurgeCatalog.SortBySize).Select(p => p.Name));
         Assert.Equal(new[] { "api", "web" }, PurgeCatalog.Filter(projects, "", PurgeCatalog.SortByName).Select(p => p.Name));
+    }
+
+    [Fact]
+    public void FormatsPositiveSizesAndKeepsCliTextOnlyWhenSizeKbIsZero()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var projects = PurgeCatalog.Parse("""
+            [
+              {"path":"D:\\src\\big","total_size_kb":846746,"total_size":"826.9MB",
+               "artifacts":[
+                 {"path":"D:\\src\\big\\node_modules","size_kb":846746,"size_text":"826.9MB"},
+                 {"path":"D:\\src\\big\\tiny","size_kb":0,"size_text":"512 B"}
+               ]},
+              {"path":"D:\\src\\zero","total_size_kb":0,"total_size":"512 B",
+               "artifacts":[{"path":"D:\\src\\zero\\dist","size_text":"< 1 KB"}]}
+            ]
+            """);
+
+        Assert.Equal(Format.Bytes(846746L * 1024L), projects[0].TotalSizeText);
+        Assert.Equal(Format.Bytes(846746L * 1024L), projects[0].Artifacts[0].SizeText);
+        Assert.Equal("512 B", projects[0].Artifacts[1].SizeText);
+        Assert.Equal("512 B", projects[1].TotalSizeText);
+        Assert.Equal("< 1 KB", Assert.Single(projects[1].Artifacts).SizeText);
     }
 }
 
@@ -226,11 +272,23 @@ public class AnalyzeReportTests
 
         var big = r.Entries[0];
         Assert.True(big.IsDir);
-        Assert.Same(Palette.Red600, big.BarBrush);
+        Assert.Same(Palette.Reclaimable, big.BarBrush);
         Assert.Equal(Visibility.Visible, big.CleanableVisibility);
-        Assert.Same(Palette.Amber600, r.Entries[1].BarBrush);
-        Assert.Same(Palette.Teal700, r.LargeFiles[0].BarBrush);
+        Assert.Same(Palette.Used, r.Entries[1].BarBrush);
+        Assert.Equal(Visibility.Collapsed, r.Entries[1].CleanableVisibility);
+        Assert.Same(Palette.Used, r.LargeFiles[0].BarBrush);
         Assert.Equal("C:\\data\\big\\x.iso", r.LargeFiles[0].Name);
+
+        // Percentage never changes the bar colour: only cleanable uses Reclaimable.
+        var byMeaning = AnalyzeReport.Parse("""
+            {"path":"C:\\data","total_size":1000,"scan_status":"complete",
+             "entries":[{"name":"huge-user-data","path":"C:\\data\\huge-user-data","size":950,"is_dir":true,"cleanable":false},
+                        {"name":"tiny-cache","path":"C:\\data\\tiny-cache","size":50,"is_dir":true,"cleanable":true}],
+             "large_files":[{"path":"C:\\data\\huge.iso","size":900}]}
+            """);
+        Assert.Same(Palette.Used, byMeaning.Entries[0].BarBrush);
+        Assert.Same(Palette.Reclaimable, byMeaning.Entries[1].BarBrush);
+        Assert.Same(Palette.Used, byMeaning.LargeFiles[0].BarBrush);
     }
 
     [Fact]
@@ -299,7 +357,9 @@ public class StatusSnapshotTests
         Assert.Null(s.Memory);
         Assert.Null(s.DiskIoText);
         Assert.Equal("Ổn định", s.HealthMessage);
-        Assert.Same(Palette.Amber600, s.HealthBrush);
+        Assert.Same(Palette.Amber800, s.HealthBrush);
+        Assert.Equal("", s.CpuWarning);
+        Assert.Equal("", s.RamWarning);
         Assert.Empty(s.Disks);
     }
 
@@ -317,18 +377,54 @@ public class StatusSnapshotTests
              "top_processes":[{"pid":4,"name":"System","cpu":150,"memory_bytes":0}]}
             """;
         var s = StatusSnapshot.Parse(json);
-        Assert.Equal("pc  ·  XPS", s.HostText);
-        Assert.Equal("i7  ·  11", s.HardwareText);
-        Assert.Equal("Hoạt động: 2h  ·  120 tiến trình", s.UptimeText);
+        Assert.Equal("pc, XPS", s.HostText);
+        Assert.Equal("i7, 11", s.HardwareText);
+        Assert.Equal("Hoạt động: 2h, 120 tiến trình", s.UptimeText);
+        Assert.DoesNotContain("·", s.Memory!.Extra);
+        Assert.DoesNotContain("·", s.DiskIoText!);
         Assert.Equal("8 nhân / 16 luồng", s.CpuCoresText);
+        Assert.Equal("", s.CpuWarning);
+        Assert.Equal("", s.RamWarning);
         Assert.Equal("Rất tốt", s.HealthMessage);
-        Assert.Same(Palette.Emerald600, s.HealthBrush);
+        Assert.Same(Palette.Action, s.HealthBrush);
         var disk = Assert.Single(s.Disks);
         Assert.Equal("C:", disk.Mount);
-        Assert.Same(Palette.Red600, disk.BarBrush);
+        Assert.Same(Palette.Used, disk.BarBrush);
+        Assert.Equal("Sắp đầy", disk.WarningText);
         Assert.Equal(Visibility.Visible, disk.ExternalVisibility);
         Assert.Equal("Chưa có IP", Assert.Single(s.Network).Ip);
         Assert.Equal(100, Assert.Single(s.TopProcesses).CpuClamped);
+    }
+
+    [Fact]
+    public void DiskCpuAndRamWarningsFollowThresholds()
+    {
+        var high = StatusSnapshot.Parse("""
+            {"host":"pc",
+             "cpu":{"usage":90.0},
+             "memory":{"used_percent":90.0,"used":9,"total":10,"available":1,"cached":0},
+             "disks":[
+               {"mount":"C:","used_percent":92,"used":92,"total":100},
+               {"mount":"D:","used_percent":90,"used":90,"total":100},
+               {"mount":"E:","used_percent":50,"used":50,"total":100}
+             ]}
+            """);
+
+        Assert.Equal("Cao", high.CpuWarning);
+        Assert.Equal("Cao", high.RamWarning);
+        Assert.Equal(3, high.Disks.Count);
+        Assert.All(high.Disks, d => Assert.Same(Palette.Used, d.BarBrush));
+        Assert.Equal("Sắp đầy", high.Disks[0].WarningText);
+        Assert.Equal("", high.Disks[1].WarningText);
+        Assert.Equal("", high.Disks[2].WarningText);
+
+        var below = StatusSnapshot.Parse("""
+            {"host":"pc",
+             "cpu":{"usage":89.9},
+             "memory":{"used_percent":89.9,"used":899,"total":1000,"available":101,"cached":0}}
+            """);
+        Assert.Equal("", below.CpuWarning);
+        Assert.Equal("", below.RamWarning);
     }
 }
 
@@ -356,6 +452,17 @@ public class JsonTests
     {
         using var _ = new CultureScope("en-US");
         Assert.Equal(expected, Format.Bytes(bytes));
+    }
+
+    [Theory]
+    [InlineData(0L, "0 B")]
+    [InlineData(3221225472L, "3.00 GB")]
+    [InlineData(10737418240L, "10 GB")]
+    [InlineData(255550554112L, "238 GB")]
+    public void FormatsDriveBytes(long bytes, string expected)
+    {
+        using var _ = new CultureScope("en-US");
+        Assert.Equal(expected, Format.DriveBytes(bytes));
     }
 }
 
@@ -476,6 +583,8 @@ public class PaletteTests
     [InlineData("White", nameof(Palette.Danger))]
     [InlineData("White", nameof(Palette.DangerHover))]
     [InlineData(nameof(Palette.Danger), nameof(Palette.Canvas))]
+    [InlineData(nameof(Palette.Amber800), nameof(Palette.Amber50))]
+    [InlineData(nameof(Palette.Action), nameof(Palette.Free))]
     public void TextPairsAreReadable(string foreground, string background)
     {
         var ratio = Contrast(ColorOf(foreground), ColorOf(background));
@@ -499,5 +608,44 @@ public class PaletteTests
     {
         double s = channel / 255d;
         return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+    }
+}
+
+public class ModelToStringTests
+{
+    [Fact]
+    public void ModelsReturnVisibleNamesForScreenReaders()
+    {
+        var app = Assert.Single(UninstallCatalog.Parse("""{"id":"reg:A","name":"Alpha","size_kb":10}"""));
+        var project = Assert.Single(PurgeCatalog.Parse("""{"path":"D:\\src\\web","total_size_kb":10,"artifacts":[{"path":"D:\\src\\web\\dist","size_kb":10}]}"""));
+        var group = new CleanGroup("A > Chrome", "A", "Chrome Cache", 1024, 2, false);
+        var result = new CleanResultRow("A", "Chrome Cache", "Đã xóa 1 KB", false);
+        var card = new OptimizeCardItem
+        {
+            Icon = "x",
+            Title = "Bộ nhớ đệm DNS",
+            Details = "d",
+            BadgeText = "Sẽ thực thi",
+            BadgeBg = Palette.Free,
+            BadgeFg = Palette.Action
+        };
+        var analyzeRow = AnalyzeReport.Parse("""{"path":"C:\\x","total_size":10,"entries":[{"name":"cache","path":"C:\\x\\cache","size":10,"is_dir":true}]}""").Entries[0];
+        var snapshot = StatusSnapshot.Parse("""
+            {"host":"pc",
+             "disks":[{"mount":"C:","used_percent":50,"used":5,"total":10}],
+             "network":[{"name":"Ethernet","ip":"127.0.0.1"}],
+             "top_processes":[{"pid":4,"name":"System","cpu":1,"memory_bytes":100}]}
+            """);
+
+        Assert.Equal("Alpha", app.ToString());
+        Assert.Equal("web", project.ToString());
+        Assert.Equal("dist", project.Artifacts[0].ToString());
+        Assert.Equal("Chrome Cache", group.ToString());
+        Assert.Equal("Chrome Cache", result.ToString());
+        Assert.Equal("Bộ nhớ đệm DNS", card.ToString());
+        Assert.Equal("cache", analyzeRow.ToString());
+        Assert.Equal("System", snapshot.TopProcesses[0].ToString());
+        Assert.Equal("C:", snapshot.Disks[0].ToString());
+        Assert.Equal("Ethernet", snapshot.Network[0].ToString());
     }
 }

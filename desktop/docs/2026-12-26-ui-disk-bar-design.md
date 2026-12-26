@@ -50,7 +50,7 @@ Bản phác đầu dùng một thanh. Cách đó hỏng với số liệu thật
 
 Thanh là một control mới, `Ui/DiskBar.cs`, tự vẽ trong `OnRender` như `Ui/Sparkline.cs`. Tên truy cập (`AutomationProperties.Name`) đọc thành câu, ví dụ "Ổ C: đang dùng 201 GB, có thể lấy lại 2,10 GB, còn trống 37 GB". Mọi con số trên thanh đều có bằng chữ ở gần đó.
 
-**Trang có thanh:** Dọn tệp (cả hai tầng, ổ hệ thống) và Dọn dự án (ổ chứa dự án đang chọn; đoạn dọn được là dự án đó, tầng dưới chia theo thư mục build). Gỡ ứng dụng không có thanh, vì CLI không cho biết ứng dụng nằm ở ổ nào.
+**Trang có thanh:** Dọn tệp (cả hai tầng, ổ hệ thống) và Dọn dự án (nằm dưới danh sách và khung chi tiết, cho ổ chứa dự án đang chọn; đoạn dọn được là dự án đó, tầng dưới chia theo thư mục build). Gỡ ứng dụng không có thanh, vì CLI không cho biết ứng dụng nằm ở ổ nào.
 
 ## Màu
 

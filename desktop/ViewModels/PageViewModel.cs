@@ -40,6 +40,9 @@ public abstract class PageViewModel : ObservableObject
     /// <summary>Text the shared log shows when this page opens; null keeps the page hint.</summary>
     public virtual string? LogText => null;
 
+    /// <summary>Clears any page-owned log when the user clears the shared log box.</summary>
+    public virtual void ClearLog() { }
+
     public virtual PageAction? PrimaryAction => null;
     public virtual IReadOnlyList<PageAction> SecondaryActions => Array.Empty<PageAction>();
     public virtual string? ActionHint => null;

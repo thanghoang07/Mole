@@ -248,7 +248,7 @@ Xóa: `Arc`, `Ring`, `RingBrush`, `PercentText`, `PercentBrush`, `DriveName`, `D
 
 - [ ] **Test** `SelectedProjectFillsTheBar`: mỗi thư mục build là một đoạn, `Bytes == SizeKb * 1024`, `Selected == true`, xếp lớn trước. Hơn 8 thư mục thì giữ 7 đoạn lớn nhất và một đoạn `"Khác (n)"`.
 - [ ] **Test** `NoDriveInfoHidesTheBar`: `readDrive` trả `null` thì `HasDrive` là `false`, nút xem trước vẫn dùng được. Chưa chọn dự án thì cũng `false`.
-- [ ] **Code** `DiskBar` nằm trên danh sách, chỉ hiện khi `HasDrive`. Đọc lại `Drive` sau khi xóa xong.
+- [ ] **Code** `DiskBar` nằm dưới danh sách và khung chi tiết, chỉ hiện khi `HasDrive`. Đọc lại `Drive` sau khi xóa xong.
 - [ ] **Kiểm tra** App thật: xem trước một ứng dụng và một dự án, đổi lựa chọn, mở hộp xác nhận rồi chọn "Không". Commit: `feat(desktop): preview and remove from one button on apps and projects`.
 
 ---

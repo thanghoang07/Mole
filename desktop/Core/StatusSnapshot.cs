@@ -18,9 +18,11 @@ internal sealed record StatusSnapshot
     public required string UptimeText { get; init; }
 
     public required double Cpu { get; init; }
+    public required string CpuWarning { get; init; }
     public string? CpuCoresText { get; init; }
 
     public required double MemoryPercent { get; init; }
+    public required string RamWarning { get; init; }
     public MemoryText? Memory { get; init; }
 
     public required double Health { get; init; }
@@ -73,7 +75,7 @@ internal sealed record StatusSnapshot
             memory = new MemoryText(
                 $"{memPct:N1}%",
                 $"{Format.Bytes(memEl.Long("used"))} / {Format.Bytes(memEl.Long("total"))}",
-                $"Còn trống: {Format.Bytes(memEl.Long("available"))}  ·  Đệm: {Format.Bytes(memEl.Long("cached"))}");
+                $"Còn trống: {Format.Bytes(memEl.Long("available"))}, Đệm: {Format.Bytes(memEl.Long("cached"))}");
         }
 
         double health = root.Double("health_score");
@@ -88,7 +90,7 @@ internal sealed record StatusSnapshot
         };
 
         string? diskIo = root.TryObject("disk_io", out var ioEl)
-            ? $"Đọc: {ioEl.Double("read_rate"):N1} MB/s  ·  Ghi: {ioEl.Double("write_rate"):N1} MB/s"
+            ? $"Đọc: {ioEl.Double("read_rate"):N1} MB/s, Ghi: {ioEl.Double("write_rate"):N1} MB/s"
             : null;
 
         var disks = root.ArrayOf("disks").Select(d =>
@@ -102,7 +104,8 @@ internal sealed record StatusSnapshot
                 UsedPercent = Math.Clamp(pct, 0, 100),
                 PercentText = $"{pct:N1}%",
                 UsageText = $"{Format.Bytes(d.Long("used"))} / {Format.Bytes(d.Long("total"))} đã dùng",
-                BarBrush = Palette.ForUsage(pct, Palette.Teal700)
+                BarBrush = Palette.Used,
+                WarningText = pct > 90 ? "Sắp đầy" : ""
             };
         }).ToList();
 
@@ -120,30 +123,37 @@ internal sealed record StatusSnapshot
 
         var processes = root.ArrayOf("top_processes").Take(10).Select(p =>
         {
+            long pPid = p.Long("pid");
             double pCpu = p.Double("cpu");
+            long pMem = p.Long("memory_bytes");
             return new ProcessRow
             {
-                Pid = p.Long("pid").ToString(),
+                PidNumber = pPid,
+                Pid = pPid.ToString(),
                 Name = p.Str("name"),
+                Cpu = pCpu,
                 CpuClamped = Math.Clamp(pCpu, 0, 100),
                 CpuText = $"{pCpu:N1}%",
-                MemText = Format.Bytes(p.Long("memory_bytes"))
+                MemoryBytes = pMem,
+                MemText = Format.Bytes(pMem)
             };
         }).ToList();
 
         return new StatusSnapshot
         {
-            HostText = string.IsNullOrWhiteSpace(model) ? host : $"{host}  ·  {model}",
-            HardwareText = hardwareParts.Count > 0 ? string.Join("  ·  ", hardwareParts) : root.Str("platform"),
-            UptimeText = string.Join("  ·  ", uptimeParts),
+            HostText = string.IsNullOrWhiteSpace(model) ? host : $"{host}, {model}",
+            HardwareText = hardwareParts.Count > 0 ? string.Join(", ", hardwareParts) : root.Str("platform"),
+            UptimeText = string.Join(", ", uptimeParts),
             Cpu = cpu,
+            CpuWarning = cpu >= 90 ? "Cao" : "",
             CpuCoresText = cores,
             MemoryPercent = memPct,
+            RamWarning = memPct >= 90 ? "Cao" : "",
             Memory = memory,
             Health = health,
             HealthMessage = healthMsg,
-            HealthBrush = health >= 80 ? Palette.Emerald600 : health >= 60 ? Palette.Amber600 : Palette.Red600,
-            HealthBackground = health >= 80 ? Palette.Emerald50 : health >= 60 ? Palette.Amber100 : Palette.Red100,
+            HealthBrush = health >= 80 ? Palette.Action : health >= 60 ? Palette.Amber800 : Palette.Danger,
+            HealthBackground = health >= 80 ? Palette.Free : health >= 60 ? Palette.Amber50 : Palette.Canvas,
             DiskIoText = diskIo,
             Disks = disks,
             Network = network,

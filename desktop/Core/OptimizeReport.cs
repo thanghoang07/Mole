@@ -86,32 +86,32 @@ internal sealed partial record OptimizeReport(
             if (needsAdmin)
             {
                 adminCount++;
-                (badgeText, bg, fg) = ("Cần quyền Admin", Palette.Amber100, Palette.Amber700);
+                (badgeText, bg, fg) = ("Cần quyền Admin", Palette.Amber50, Palette.Amber800);
                 details = "Bỏ qua ở quyền hiện tại. Mở lại ứng dụng bằng quyền Quản trị viên để thực thi bước này.";
             }
             else if (!isApplied && joined.Contains("Would ", StringComparison.OrdinalIgnoreCase))
             {
                 readyCount++;
-                (badgeText, bg, fg) = ("Sẽ thực thi", Palette.Sky100, Palette.Sky700);
+                (badgeText, bg, fg) = ("Sẽ thực thi", Palette.Free, Palette.Action);
                 details = TranslateDetails(body);
             }
             else if (joined.Contains("Could not", StringComparison.OrdinalIgnoreCase) ||
                      joined.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
                      joined.Contains("Warning", StringComparison.OrdinalIgnoreCase))
             {
-                (badgeText, bg, fg) = ("Chưa kiểm tra được", Palette.Red50, Palette.Red700);
+                (badgeText, bg, fg) = ("Chưa kiểm tra được", Palette.Canvas, Palette.Danger);
                 details = TranslateDetails(body);
             }
             else if (header == "Disk Health" || joined.Contains("✓", StringComparison.Ordinal) ||
                      joined.Contains("Healthy", StringComparison.OrdinalIgnoreCase) || isApplied)
             {
                 badgeText = header == "Disk Health" ? "Ổn định" : (isApplied ? "Đã hoàn tất" : "Sẵn sàng");
-                (bg, fg) = (Palette.Emerald50, Palette.Emerald600);
+                (bg, fg) = (Palette.Free, Palette.Action);
                 details = TranslateDetails(body);
             }
             else
             {
-                (badgeText, bg, fg) = ("Thông tin", Palette.Gray100, Palette.Gray600);
+                (badgeText, bg, fg) = ("Thông tin", Palette.Canvas, Palette.InkSoft);
                 details = TranslateDetails(body);
             }
 

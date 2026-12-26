@@ -1,5 +1,7 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace DonDia.Views;
 
@@ -18,6 +20,16 @@ public partial class PurgePage : UserControl
         DriveSection.Visibility = e.NewSize.Height >= MinDriveSectionPageHeight
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    private void OnProjectSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ProjectsList.SelectedItem is not { } item) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (ReferenceEquals(ProjectsList.SelectedItem, item))
+                ProjectsList.ScrollIntoView(item);
+        }));
     }
 
     private void ScrollLogToEnd(object sender, TextChangedEventArgs e) => ((TextBox)sender).ScrollToEnd();

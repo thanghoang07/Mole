@@ -44,4 +44,11 @@ internal static class Format
         if (bytes >= 1024L) return $"{bytes / 1024d:N0} KB";
         return $"{bytes} B";
     }
+
+    public static string DriveBytes(long bytes)
+    {
+        const double GB = 1073741824d;
+        if (bytes >= 10L * 1073741824L) return $"{bytes / GB:N0} GB";
+        return Bytes(bytes);
+    }
 }

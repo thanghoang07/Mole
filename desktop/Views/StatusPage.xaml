@@ -1,33 +1,35 @@
 <UserControl x:Class="DonDia.Views.StatusPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,4,2,8">
-            <!-- Hardware & Live Control Strip -->
-            <Border Style="{StaticResource Card}" Padding="14,11" Margin="0,0,0,12">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,4,0,12">
+            <!-- Hardware & Live Status Strip -->
+            <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12,10" Margin="0,0,0,10">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                        <TextBlock Text="{Binding HostText}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                        <TextBlock Text="{Binding HardwareText}" FontSize="12" Foreground="{StaticResource Gray500}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding HostText}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding HostText}"/>
+                        <TextBlock Text="{Binding HardwareText}" Style="{StaticResource Caption}" Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding HardwareText}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding UptimeText}" FontSize="12" Foreground="{StaticResource Gray600}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <Border Background="{Binding LiveBackground}" BorderBrush="{Binding LiveBorder}" BorderThickness="1" CornerRadius="12" Padding="10,4" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding UptimeText}" Style="{StaticResource Caption}" VerticalAlignment="Center"
+                                   Margin="0,0,10,0" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip="{Binding UptimeText}"/>
+                        <Border Background="{Binding LiveBackground}" BorderBrush="{Binding LiveBorder}" BorderThickness="1" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="7" Height="7" Fill="{Binding LiveDot}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding LiveLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding LiveForeground}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding LiveLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding LiveForeground}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
-                        <Button Command="{Binding PauseCommand}" Content="{Binding PauseLabel}" Style="{StaticResource SmallBtn}" Margin="8,0,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Row 1: 3 KPI Cards with Live Sparklines -->
+            <!-- Row 1: 3 KPI Panels with Live Sparklines -->
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -35,100 +37,167 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- CPU Card -->
-                <Border Grid.Column="0" Style="{StaticResource Card}" Padding="14" Margin="0,0,6,0">
+                <!-- CPU -->
+                <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12" Margin="0,0,4,0">
                     <StackPanel>
                         <Grid>
-                            <TextBlock Text="CPU" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray500}"/>
-                            <TextBlock HorizontalAlignment="Right" Text="{Binding CpuCoresText}" FontSize="11.5" Foreground="{StaticResource Gray400}"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="CPU" Style="{StaticResource Caption}" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding CpuCoresText}" Style="{StaticResource Caption}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding CpuCoresText}"/>
                         </Grid>
-                        <TextBlock Text="{Binding CpuText}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Gray900}" Margin="0,2,0,6"/>
-                        <ProgressBar Value="{Binding CpuValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Sky600}" Margin="0,0,0,8"/>
-                        <Border Background="{StaticResource Slate50}" BorderBrush="{StaticResource Slate100}" BorderThickness="1" CornerRadius="6" Padding="4" Height="42">
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,6">
+                            <TextBlock Text="{Binding CpuText}" FontFamily="Bahnschrift, Segoe UI" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                            <TextBlock Text="{Binding CpuWarning}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
+                                       VerticalAlignment="Bottom" Margin="8,0,0,4">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CpuWarning}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                        <ProgressBar Value="{Binding CpuValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}"
+                                     Foreground="{StaticResource Used}" Background="{StaticResource Free}" Margin="0,0,0,8"/>
+                        <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="4" Height="42">
                             <Canvas Name="CpuSparkCanvas" ClipToBounds="True">
-                                <Polyline Name="CpuSparkline" Stroke="{StaticResource Sky600}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                                <Polyline Name="CpuSparkline" Stroke="{StaticResource Used}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
                             </Canvas>
                         </Border>
                     </StackPanel>
                 </Border>
 
-                <!-- RAM Card -->
-                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="14" Margin="3,0">
+                <!-- RAM -->
+                <Border Grid.Column="1" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12" Margin="4,0">
                     <StackPanel>
                         <Grid>
-                            <TextBlock Text="Bộ nhớ RAM" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray500}"/>
-                            <TextBlock HorizontalAlignment="Right" Text="{Binding RamDetail}" FontSize="11.5" Foreground="{StaticResource Gray500}"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Bộ nhớ RAM" Style="{StaticResource Caption}" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                            <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding RamDetail}" Style="{StaticResource SizeText}"
+                                       FontSize="12" Foreground="{StaticResource InkSoft}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RamDetail}"/>
                         </Grid>
-                        <TextBlock Text="{Binding RamText}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Gray900}" Margin="0,2,0,6"/>
-                        <ProgressBar Value="{Binding RamValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Violet600}" Margin="0,0,0,8"/>
-                        <Border Background="{StaticResource Slate50}" BorderBrush="{StaticResource Slate100}" BorderThickness="1" CornerRadius="6" Padding="4" Height="42">
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,6">
+                            <TextBlock Text="{Binding RamText}" FontFamily="Bahnschrift, Segoe UI" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                            <TextBlock Text="{Binding RamWarning}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
+                                       VerticalAlignment="Bottom" Margin="8,0,0,4">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RamWarning}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                        <ProgressBar Value="{Binding RamValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}"
+                                     Foreground="{StaticResource Used}" Background="{StaticResource Free}" Margin="0,0,0,8"/>
+                        <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="4" Height="42">
                             <Canvas Name="RamSparkCanvas" ClipToBounds="True">
-                                <Polyline Name="RamSparkline" Stroke="{StaticResource Violet600}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                                <Polyline Name="RamSparkline" Stroke="{StaticResource Used}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
                             </Canvas>
                         </Border>
                     </StackPanel>
                 </Border>
 
-                <!-- Health & Memory Details Card -->
-                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" Margin="6,0,0,0">
+                <!-- Health & Memory Details -->
+                <Border Grid.Column="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="12" Margin="4,0,0,0">
                     <StackPanel>
                         <Grid>
-                            <TextBlock Text="Sức khỏe hệ thống" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray500}"/>
-                            <Border HorizontalAlignment="Right" Background="{Binding HealthBackground}" CornerRadius="4" Padding="6,1">
-                                <TextBlock Text="{Binding HealthMessage}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding HealthBrush}"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Sức khỏe hệ thống" Style="{StaticResource Caption}" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" ToolTip="Sức khỏe hệ thống" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Border Grid.Column="1" Background="{Binding HealthBackground}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding HealthMessage}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding HealthBrush}"/>
                             </Border>
                         </Grid>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,2,0,6">
-                            <TextBlock Text="{Binding HealthText}" FontSize="24" FontWeight="Bold" Foreground="{Binding HealthBrush}"/>
-                            <TextBlock Text=" / 100" FontSize="13" Foreground="{StaticResource Gray400}" Margin="2,0,0,4" VerticalAlignment="Bottom"/>
+                            <TextBlock Text="{Binding HealthText}" FontSize="24" FontWeight="SemiBold" Foreground="{Binding HealthBrush}"/>
+                            <TextBlock Text=" / 100" FontSize="13" Foreground="{StaticResource InkSoft}" Margin="2,0,0,4" VerticalAlignment="Bottom"/>
                         </StackPanel>
-                        <ProgressBar Value="{Binding HealthValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}" Foreground="{Binding HealthBrush}" Margin="0,0,0,8"/>
-                        <Border Background="{StaticResource Slate50}" BorderBrush="{StaticResource Slate100}" BorderThickness="1" CornerRadius="6" Padding="8,6" Height="42">
+                        <ProgressBar Value="{Binding HealthValue, Mode=OneWay}" Style="{StaticResource FlatProgressBar}"
+                                     Foreground="{StaticResource Used}" Background="{StaticResource Free}" Margin="0,0,0,8"/>
+                        <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="8,4" MinHeight="42">
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding RamExtra}" FontSize="11" Foreground="{StaticResource Gray600}" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding TimeText}" FontSize="10.5" Foreground="{StaticResource Gray400}" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding RamExtra}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RamExtra}"/>
+                                <TextBlock Text="{Binding TimeText}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding TimeText}" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <!-- Row 2: Visual Storage Disks Grid + Disk I/O -->
-            <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,12">
-                <StackPanel>
-                    <Grid Margin="0,0,0,10">
-                        <TextBlock Text="Ổ đĩa &amp; Lưu trữ" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                        <TextBlock HorizontalAlignment="Right" Text="{Binding DiskIoText}" FontSize="12" Foreground="{StaticResource Gray500}"/>
-                    </Grid>
-                    <ItemsControl ItemsSource="{Binding Disks}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Columns="2"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
+            <!-- Row 2: Flat Storage Disks List + Disk I/O -->
+            <StackPanel Margin="0,0,0,12">
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Ổ đĩa &amp; Lưu trữ" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding DiskIoText}" Style="{StaticResource Caption}"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DiskIoText}" VerticalAlignment="Center"/>
+                </Grid>
+                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,0">
+                    <ItemsControl ItemsSource="{Binding Disks}" IsTabStop="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource Gray50}" BorderBrush="{StaticResource Gray100}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,8">
+                                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,9">
                                     <StackPanel>
                                         <Grid Margin="0,0,0,5">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Mount}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                                                <TextBlock Text="{Binding FsType}" FontSize="11" Foreground="{StaticResource Gray500}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                                                <Border Background="{StaticResource Amber100}" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" Visibility="{Binding ExternalVisibility}">
-                                                    <TextBlock Text="Ổ ngoài" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource Amber700}"/>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Mount}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                                                <TextBlock Text="{Binding FsType}" Style="{StaticResource Caption}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                <Border Background="{StaticResource Amber50}" BorderBrush="{StaticResource Amber200}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="6,1" Margin="8,0,0,0" Visibility="{Binding ExternalVisibility}">
+                                                    <TextBlock Text="Ổ ngoài" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Amber800}"/>
                                                 </Border>
                                             </StackPanel>
-                                            <TextBlock HorizontalAlignment="Right" Text="{Binding PercentText}" FontSize="12" FontWeight="Bold" Foreground="{Binding BarBrush}"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding WarningText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Danger}"
+                                                           Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding WarningText}" Value="">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding PercentText}" Style="{StaticResource SizeText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </StackPanel>
                                         </Grid>
-                                        <ProgressBar Value="{Binding UsedPercent}" Maximum="100" Height="6" Style="{StaticResource FlatProgressBar}" Foreground="{Binding BarBrush}"/>
-                                        <TextBlock Text="{Binding UsageText}" FontSize="11" Foreground="{StaticResource Gray500}" Margin="0,4,0,0"/>
+                                        <ProgressBar Value="{Binding UsedPercent}" Maximum="100" Height="6" Style="{StaticResource FlatProgressBar}"
+                                                     Foreground="{Binding BarBrush}" Background="{StaticResource Free}"/>
+                                        <TextBlock Text="{Binding UsageText}" Style="{StaticResource Caption}"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding UsageText}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-            </Border>
+                </Border>
+            </StackPanel>
 
             <!-- Row 3: 2-Column Split (Top Processes Left, Network Right) -->
             <Grid>
@@ -138,65 +207,79 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left: Top Processes -->
-                <Border Grid.Column="0" Style="{StaticResource Card}" Padding="14" Margin="0,0,6,0">
-                    <StackPanel>
-                        <TextBlock Text="Tiến trình sử dụng tài nguyên nhiều nhất" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" Margin="0,0,0,10"/>
-                        <DataGrid ItemsSource="{Binding Processes}" Style="{StaticResource ModernGrid}" BorderThickness="0" RowHeight="32" MaxHeight="270">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="62"/>
-                                <DataGridTextColumn Header="Tiến trình" Binding="{Binding Name}" Width="*"/>
-                                <DataGridTemplateColumn Header="CPU" Width="110">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="46"/>
-                                                </Grid.ColumnDefinitions>
-                                                <ProgressBar Value="{Binding CpuClamped}" Maximum="100" Height="5" Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Sky600}" VerticalAlignment="Center"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding CpuText}" FontSize="12" TextAlignment="Right" Foreground="{StaticResource Gray800}" VerticalAlignment="Center"/>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="RAM" Binding="{Binding MemText}" Width="92">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="TextAlignment" Value="Right"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </StackPanel>
-                </Border>
+                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                    <TextBlock Text="Tiến trình sử dụng tài nguyên nhiều nhất" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                               TextTrimming="CharacterEllipsis" ToolTip="Tiến trình sử dụng tài nguyên nhiều nhất" Margin="0,0,0,6"/>
+                    <DataGrid x:Name="ProcessesGrid" ItemsSource="{Binding Processes}" Style="{StaticResource ModernGrid}" RowHeight="32" MaxHeight="270"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="PID" Binding="{Binding Pid}" SortMemberPath="PidNumber" Width="56"/>
+                            <DataGridTemplateColumn Header="Tiến trình" SortMemberPath="Name" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource BodyText}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="CPU" SortMemberPath="Cpu" Width="108">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="46"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ProgressBar Value="{Binding CpuClamped}" Maximum="100" Height="5" Style="{StaticResource FlatProgressBar}"
+                                                         Foreground="{StaticResource Used}" Background="{StaticResource Free}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding CpuText}" Style="{StaticResource SizeText}" FontSize="12"
+                                                       TextAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="RAM" SortMemberPath="MemoryBytes" Width="84">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding MemText}" Style="{StaticResource SizeText}" FontSize="12"
+                                                   TextAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip="{Binding MemText}" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
 
                 <!-- Right: Network Adapters -->
-                <Border Grid.Column="1" Style="{StaticResource Card}" Padding="14" Margin="6,0,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Giao diện mạng" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" Margin="0,0,0,10"/>
-                        <ItemsControl ItemsSource="{Binding Network}">
+                <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                    <TextBlock Text="Giao diện mạng" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Ink}" Margin="0,0,0,6"/>
+                    <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,0">
+                        <ItemsControl ItemsSource="{Binding Network}" IsTabStop="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{StaticResource Gray50}" BorderBrush="{StaticResource Gray100}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                                    <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="10,8">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Ip}" FontSize="11" Foreground="{StaticResource Gray500}" Margin="0,1,0,6"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                            <TextBlock Text="{Binding Ip}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Ip}" Margin="0,1,0,4"/>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding RxText}" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource Emerald600}"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding TxText}" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource Sky600}"/>
+                                                <TextBlock Grid.Column="0" Text="{Binding RxText}" Style="{StaticResource SizeText}" FontSize="12"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding RxText}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding TxText}" Style="{StaticResource SizeText}" FontSize="12"
+                                                           Foreground="{StaticResource InkSoft}" TextTrimming="CharacterEllipsis" ToolTip="{Binding TxText}"/>
                                             </Grid>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </StackPanel>
-                </Border>
+                    </Border>
+                </StackPanel>
             </Grid>
         </StackPanel>
     </ScrollViewer>

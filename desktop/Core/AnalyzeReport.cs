@@ -54,13 +54,14 @@ internal sealed record AnalyzeReport(
         {
             long size = e.Long("size");
             bool isDir = e.IsTrue("is_dir");
+            bool cleanable = e.IsTrue("cleanable");
             double pct = Share(size);
             return new AnalyzeRow
             {
                 TypeIcon = isDir ? FolderIcon : FileIcon,
-                IconBrush = isDir ? Palette.Amber600 : Palette.Slate500,
-                BarBrush = Palette.ForShare(pct),
-                CleanableVisibility = e.IsTrue("cleanable") ? Visibility.Visible : Visibility.Collapsed,
+                IconBrush = isDir ? Palette.Ink : Palette.InkSoft,
+                BarBrush = cleanable ? Palette.Reclaimable : Palette.Used,
+                CleanableVisibility = cleanable ? Visibility.Visible : Visibility.Collapsed,
                 Name = e.Str("name"),
                 FullPath = e.Str("path"),
                 IsDir = isDir,
@@ -78,8 +79,8 @@ internal sealed record AnalyzeReport(
             return new AnalyzeRow
             {
                 TypeIcon = FileIcon,
-                IconBrush = Palette.Slate500,
-                BarBrush = Palette.ForShare(pct),
+                IconBrush = Palette.InkSoft,
+                BarBrush = Palette.Used,
                 CleanableVisibility = Visibility.Collapsed,
                 Name = f.Str("path"),
                 FullPath = f.Str("path"),

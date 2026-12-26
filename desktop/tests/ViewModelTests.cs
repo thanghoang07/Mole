@@ -208,6 +208,37 @@ public class UninstallViewModelTests
         Assert.Equal("Đã xem trước Alpha", vm.ActionHint);
         Assert.True(vm.ApplyCommand.CanExecute(null));
     }
+
+    [Fact]
+    public void CancelledPreviewReportsInfoAndKeepsItemNotPreviewed()
+    {
+        var host = new FakeHost();
+        var vm = new UninstallViewModel(host);
+        vm.LoadJson(Apps);
+        var alpha = vm.Apps.Single(a => a.Name == "Alpha");
+        vm.SelectedApp = alpha;
+
+        // Cancelled after process ends
+        vm.FinishRun(alpha, isApply: false, stopped: true, ok: false);
+        Assert.Contains("Đã hủy xem trước.", vm.PreviewLog);
+        Assert.Equal(("Đã hủy xem trước.", StatusKind.Info), host.Reports[^1]);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+
+        // Cancelled in catch block
+        vm.FinishRun(alpha, isApply: false, stopped: true, ok: false, error: "process killed");
+        Assert.Equal(("Đã hủy xem trước.", StatusKind.Info), host.Reports[^1]);
+        Assert.DoesNotContain("process killed", vm.PreviewLog);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // Apply path keeps its error messages
+        vm.FinishRun(alpha, isApply: true, stopped: true, ok: false);
+        Assert.Equal(("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error), host.Reports[^1]);
+
+        vm.FinishRun(alpha, isApply: true, stopped: true, ok: false, error: "apply boom");
+        Assert.Contains("apply boom", vm.PreviewLog);
+        Assert.Equal(("Không thể hoàn tất thao tác.", StatusKind.Error), host.Reports[^1]);
+    }
 }
 
 public class PurgeViewModelTests
@@ -475,6 +506,100 @@ public class PurgeViewModelTests
         Assert.Equal("0 B", zeroDrive.DriveUsedSize);
         Assert.Equal("0 B", zeroDrive.DriveFreeSize);
     }
+
+    [Fact]
+    public void PreviewWithDifferentSizeUsesSingleSegmentUntilReset()
+    {
+        var drive = new DriveSpace("D:", Total: 500L * 1024 * 1024 * 1024, Free: 120L * 1024 * 1024 * 1024);
+        var vm = new PurgeViewModel(new FakeHost(), _ => drive);
+        vm.LoadJson(SampleProjects);
+
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha");
+        var bravo = vm.Projects.Single(p => p.Name == "Bravo");
+        var alphaScanSegments = new[]
+        {
+            new DiskSegment("node_modules", 150000L * 1024, Selected: true),
+            new DiskSegment("dist", 41488L * 1024, Selected: true),
+        };
+        var bravoScanSegments = new[]
+        {
+            new DiskSegment("target", 1024L * 1024, Selected: true),
+        };
+
+        vm.SelectedProject = alpha;
+        Assert.Equal(alphaScanSegments, vm.Segments);
+
+        // Preview reports a different size -> single "Thư mục build" segment matching the button
+        long previewed = 42L * 1024 * 1024;
+        vm.MarkPreviewed(alpha.Path, previewed);
+        Assert.Equal(new[] { new DiskSegment("Thư mục build", previewed, Selected: true) }, vm.Segments);
+
+        // Selecting another item shows that item's scan segments, and coming back stays consistent
+        vm.SelectedProject = bravo;
+        Assert.Equal(bravoScanSegments, vm.Segments);
+
+        vm.SelectedProject = alpha;
+        Assert.Equal(new[] { new DiskSegment("Thư mục build", previewed, Selected: true) }, vm.Segments);
+
+        // Resetting the preview goes back to the scan segments
+        vm.ClearPreview();
+        Assert.Equal(alphaScanSegments, vm.Segments);
+    }
+
+    [Fact]
+    public void PreviewWithEqualSizeKeepsFolderSegments()
+    {
+        var drive = new DriveSpace("D:", Total: 500L * 1024 * 1024 * 1024, Free: 120L * 1024 * 1024 * 1024);
+        var vm = new PurgeViewModel(new FakeHost(), _ => drive);
+        vm.LoadJson(SampleProjects);
+
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha");
+        var bravo = vm.Projects.Single(p => p.Name == "Bravo");
+        var alphaScanSegments = new[]
+        {
+            new DiskSegment("node_modules", 150000L * 1024, Selected: true),
+            new DiskSegment("dist", 41488L * 1024, Selected: true),
+        };
+
+        vm.SelectedProject = alpha;
+        vm.MarkPreviewed(alpha.Path, (150000L + 41488L) * 1024L);
+        Assert.Equal(alphaScanSegments, vm.Segments);
+
+        vm.SelectedProject = bravo;
+        vm.SelectedProject = alpha;
+        Assert.Equal(alphaScanSegments, vm.Segments);
+    }
+
+    [Fact]
+    public void CancelledPreviewReportsInfoAndKeepsItemNotPreviewed()
+    {
+        var host = new FakeHost();
+        var vm = new PurgeViewModel(host, _ => null);
+        vm.LoadJson(SampleProjects);
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha");
+        vm.SelectedProject = alpha;
+
+        // Cancelled after process ends
+        vm.FinishRun(alpha, isApply: false, stopped: true, ok: false);
+        Assert.Contains("Đã hủy xem trước.", vm.PreviewLog);
+        Assert.Equal(("Đã hủy xem trước.", StatusKind.Info), host.Reports[^1]);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+
+        // Cancelled in catch block
+        vm.FinishRun(alpha, isApply: false, stopped: true, ok: false, error: "process killed");
+        Assert.Equal(("Đã hủy xem trước.", StatusKind.Info), host.Reports[^1]);
+        Assert.DoesNotContain("process killed", vm.PreviewLog);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // Apply path keeps its error messages
+        vm.FinishRun(alpha, isApply: true, stopped: true, ok: false);
+        Assert.Equal(("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error), host.Reports[^1]);
+
+        vm.FinishRun(alpha, isApply: true, stopped: true, ok: false, error: "apply boom");
+        Assert.Contains("apply boom", vm.PreviewLog);
+        Assert.Equal(("Không thể hoàn tất thao tác.", StatusKind.Error), host.Reports[^1]);
+    }
 }
 
 public class AnalyzeViewModelTests
@@ -491,10 +616,12 @@ public class AnalyzeViewModelTests
     {
         var vm = new AnalyzeViewModel(new FakeHost());
         Assert.True(vm.ShowEmptyState);
+        Assert.DoesNotContain("·", vm.MetaText);
         vm.SearchText = "stale";
 
         vm.LoadJson(Report);
         Assert.Equal("C:\\data", vm.PathText);
+        Assert.DoesNotContain("·", vm.MetaText);
         Assert.Equal("", vm.SearchText); // a new result clears the filter
         Assert.Equal(2, vm.Rows.Count);
         Assert.False(vm.ShowEmptyState);
@@ -510,10 +637,27 @@ public class AnalyzeViewModelTests
         Assert.Single(vm.Rows);
         Assert.Equal(System.Windows.FontWeights.Bold, vm.LargeWeight);
     }
+
+    [Fact]
+    public void ActionBarOffersOnlyBrowseAsSecondary()
+    {
+        var vm = new AnalyzeViewModel(new FakeHost());
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Chọn thư mục…", vm.BrowseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.True(vm.BrowseCommand.CanExecute(null));
+
+        // Browse keeps working while a scan runs, matching earlier behaviour.
+        typeof(AnalyzeViewModel).GetProperty(nameof(AnalyzeViewModel.IsLoading))!.SetValue(vm, true);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Chọn thư mục…", vm.BrowseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.True(vm.BrowseCommand.CanExecute(null));
+    }
 }
 
 public class OptimizeViewModelTests
 {
+    private const string SamplePreview = "➤ DNS Cache\n  ○ Would flush DNS cache\nWould apply 1 optimization\n";
+
     [Fact]
     public void BannerFollowsPrivilege()
     {
@@ -522,7 +666,11 @@ public class OptimizeViewModelTests
         Assert.True(user.CanRelaunch);
         Assert.False(admin.CanRelaunch);
         Assert.Same(Palette.Amber50, user.BannerBackground);
-        Assert.Same(Palette.Emerald50, admin.BannerBackground);
+        Assert.Same(Palette.Amber200, user.BannerBorder);
+        Assert.Same(Palette.Amber800, user.BannerTitleBrush);
+        Assert.Same(Palette.Canvas, admin.BannerBackground);
+        Assert.Same(Palette.Line, admin.BannerBorder);
+        Assert.Same(Palette.Ink, admin.BannerTitleBrush);
     }
 
     [Fact]
@@ -530,10 +678,168 @@ public class OptimizeViewModelTests
     {
         var vm = new OptimizeViewModel(new FakeHost(), isAdministrator: false);
         Assert.Null(vm.LogText);
-        vm.Render("➤ DNS Cache\n  ○ Would flush DNS cache\nWould apply 1 optimization\n", isApplied: false);
+        Assert.False(vm.HasCards);
+        vm.Render(SamplePreview, isApplied: false);
+        Assert.True(vm.HasCards);
         Assert.Single(vm.Cards);
         Assert.Equal("Sẽ thực thi 1 tác vụ tối ưu với quyền hiện tại", vm.FooterTitle);
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
         Assert.False(vm.ApplyCommand.CanExecute(null)); // only a finished, successful preview unlocks it
+    }
+
+    [Fact]
+    public void ActionBarReflectsPreviewAndFailureStates()
+    {
+        var vm = new OptimizeViewModel(new FakeHost(), isAdministrator: false);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        // Loading: no primary action
+        vm.BeginPreview(forceRefresh: false);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+        Assert.Contains(nameof(PageViewModel.PrimaryAction), changed);
+
+        // Successful preview: Safe primary "Chạy tối ưu…" and secondary "Kiểm tra lại"
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.Equal(new PageAction("Chạy tối ưu…", vm.ApplyCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Kiểm tra lại", vm.RefreshCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+
+        // A failed preview after an earlier successful one never leaves "Chạy tối ưu…" available
+        vm.BeginPreview(forceRefresh: true);
+        Assert.Null(vm.PrimaryAction);
+        vm.CompletePreview(SamplePreview, ok: false);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Kiểm tra lại", vm.RefreshCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Kiểm tra chưa hoàn tất", vm.FooterTitle);
+        Assert.Equal("Kiểm tra chưa hoàn tất", vm.ActionHint);
+        Assert.Equal("Mở nhật ký để xem lỗi.", vm.FooterSub);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // A following successful preview restores the normal title and unlocks apply
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.Equal(new PageAction("Chạy tối ưu…", vm.ApplyCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Equal("Sẽ thực thi 1 tác vụ tối ưu với quyền hiện tại", vm.FooterTitle);
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+        Assert.Equal("Tất cả các mục khả dụng đã sẵn sàng để thực thi.", vm.FooterSub);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+
+        // Throwing during preview after a successful one also keeps apply locked
+        vm.FailPreview("process failed");
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ApplyLocksImmediatelyAndNeedsNewPreviewAfterCompletionFailureOrError()
+    {
+        var host = new FakeHost();
+        var vm = new OptimizeViewModel(host, isAdministrator: true);
+
+        // Successful apply: locked immediately at BeginApply and stays locked after CompleteApply
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.True(vm.BeginApply());
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+        Assert.False(vm.BeginApply());
+
+        vm.CompleteApply("➤ DNS Cache\n  ✓ Flushed DNS cache\n", ok: true);
+        host.Gate.Exit();
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+        Assert.Equal(new PageAction("Kiểm tra lại", vm.RefreshCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal(vm.FooterTitle, vm.ActionHint);
+
+        // Failed apply stays locked
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.True(vm.BeginApply());
+        vm.CompleteApply("error", ok: false);
+        host.Gate.Exit();
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // Thrown apply stays locked until a new successful preview
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.True(vm.BeginApply());
+        vm.FailApply("boom");
+        host.Gate.Exit();
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.Equal(new PageAction("Chạy tối ưu…", vm.ApplyCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ClearLogDropsSavedLogOnlyWhenIdleAndDoesNotAffectOtherPages()
+    {
+        var host = new FakeHost();
+        var vm = new OptimizeViewModel(host, isAdministrator: false);
+        var other = new OptimizeViewModel(new FakeHost(), isAdministrator: true);
+
+        vm.CompletePreview(SamplePreview, ok: true);
+        other.CompletePreview(SamplePreview, ok: true);
+        Assert.Equal(SamplePreview, vm.LogText);
+        Assert.Equal(SamplePreview, other.LogText);
+
+        // While a preview scan is running, clearing does not drop the log
+        vm.BeginPreview(forceRefresh: true);
+        vm.ClearLog();
+        Assert.Equal(SamplePreview, vm.LogText);
+
+        // While an apply task is running on the gate, clearing does not drop the log
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.True(vm.BeginApply());
+        vm.ClearLog();
+        Assert.Equal(SamplePreview, vm.LogText);
+        host.Gate.Exit();
+
+        // When idle, clearing drops OptimizeViewModel's saved log and leaves other pages untouched
+        vm.ClearLog();
+        Assert.Null(vm.LogText);
+        Assert.Equal(SamplePreview, other.LogText);
+    }
+
+    [Fact]
+    public void FailPreviewAndFailApplyReplaceSavedLogAndUpdateHostLog()
+    {
+        var host = new FakeHost();
+        var vm = new OptimizeViewModel(host, isAdministrator: false);
+
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.Equal(SamplePreview, vm.LogText);
+        Assert.Null(host.Shown); // inactive page did not push to host log
+
+        // Inactive FailPreview replaces lastLog and FooterSub without overwriting another page's shown log
+        vm.FailPreview("preview boom");
+        Assert.Equal("preview boom", vm.LogText);
+        Assert.Equal("preview boom", vm.FooterSub);
+        Assert.Null(host.Shown);
+
+        // Active FailPreview also pushes the error to Host.ShowLog so the log view never shows an earlier run
+        vm.CompletePreview(SamplePreview, ok: true);
+        vm.Activate();
+        vm.FailPreview("active preview boom");
+        Assert.Equal("active preview boom", vm.LogText);
+        Assert.Equal("active preview boom", vm.FooterSub);
+        Assert.Equal("active preview boom", host.Shown);
+
+        // FailApply always replaces lastLog and calls Host.ShowLog even if the page is not active
+        vm.Deactivate();
+        vm.CompletePreview(SamplePreview, ok: true);
+        Assert.True(vm.BeginApply());
+        vm.FailApply("apply boom");
+        host.Gate.Exit();
+        Assert.Equal("apply boom", vm.LogText);
+        Assert.Equal("apply boom", vm.FooterSub);
+        Assert.Equal("apply boom", host.Shown);
     }
 }
 
@@ -692,6 +998,37 @@ public class OverviewViewModelTests
         Assert.Contains(new DiskSegment("Browser caches", 800, Selected: false), vm.Segments);
         Assert.DoesNotContain(vm.Segments, s => s.Label == "Developer tools");
         Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+    }
+
+    [Fact]
+    public void UntickingOwnerGroupClearsAndRestoresUnsizedNote()
+    {
+        var vm = new OverviewViewModel(new FakeHost());
+        var groups = ThreeGroups();
+        vm.SetPreviewResult(true, null, groups);
+        Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        groups[2].IsSelected = false;
+        Assert.Equal("", vm.UnsizedText);
+        Assert.Contains(nameof(OverviewViewModel.UnsizedText), changed);
+
+        changed.Clear();
+        groups[2].IsSelected = true;
+        Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+        Assert.Contains(nameof(OverviewViewModel.UnsizedText), changed);
+
+        vm.SelectNoneCommand.Execute(null);
+        Assert.Equal("", vm.UnsizedText);
+        vm.SelectAllCommand.Execute(null);
+        Assert.Equal("và 1 nhóm chưa ước tính được", vm.UnsizedText);
+
+        // Cleaning phase counts only selected owner groups as well
+        groups[2].IsSelected = false;
+        vm.BeginRun(ToolCommand.CleanApply);
+        Assert.Equal("", vm.UnsizedText);
     }
 
     [Fact]
@@ -917,23 +1254,44 @@ public class StatusViewModelTests
     {
         using var _ = new CultureScope("en-US");
         var vm = new StatusViewModel(new FakeHost());
+        Assert.DoesNotContain("·", vm.HardwareText);
+        Assert.DoesNotContain("·", vm.RamExtra);
+        Assert.DoesNotContain("·", vm.DiskIoText);
+
         vm.ApplyJson("""{"host":"pc","cpu":{"usage":12.34,"core_count":8,"logical_cpu":16},"memory":{"used_percent":50},"health_score":90}""");
         Assert.Equal("12.3%", vm.CpuText);
+        Assert.Equal("", vm.CpuWarning);
+        Assert.Equal("", vm.RamWarning);
         Assert.Equal(new[] { 12.34 }, vm.CpuHistory);
 
+        vm.ApplyJson("""{"host":"pc","cpu":{"usage":91.5},"memory":{"used_percent":90.0,"used":9,"total":10,"available":1,"cached":0},"health_score":50}""");
+        Assert.Equal("Cao", vm.CpuWarning);
+        Assert.Equal("Cao", vm.RamWarning);
+
         vm.ApplyJson("{not json");
-        Assert.Single(vm.CpuHistory);
+        Assert.Equal(2, vm.CpuHistory.Count);
     }
 
     [Fact]
-    public void PauseToggles()
+    public void PauseTogglesAndExposesActionBarSecondary()
     {
         var host = new FakeHost();
         var vm = new StatusViewModel(host);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Tạm dừng", vm.PauseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
         Assert.Equal("Tạm dừng", vm.PauseLabel);
+        Assert.Same(vm.RefreshCommand, vm.RefreshShortcut);
+        Assert.True(vm.RefreshCommand.CanExecute(null));
+
         vm.PauseCommand.Execute(null);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Equal(new PageAction("Tiếp tục", vm.PauseCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
         Assert.Equal("Tiếp tục", vm.PauseLabel);
         Assert.Equal("Tạm dừng", vm.LiveLabel);
+        Assert.Contains(nameof(PageViewModel.SecondaryActions), changed);
         Assert.Equal(StatusKind.Info, host.Reports[^1].Kind);
     }
 }

@@ -137,14 +137,14 @@ public partial class MainWindow : Window, IAppHost
     private void ShowSummary(string title, string detail, bool isError = false)
     {
         SummaryBanner.Visibility = Visibility.Visible;
-        SummaryBanner.Background = isError ? Palette.Red50 : Palette.Emerald50;
-        SummaryBanner.BorderBrush = isError ? Palette.Red200 : Palette.Emerald200;
+        SummaryBanner.Background = Brushes.White;
+        SummaryBanner.BorderBrush = isError ? Palette.Danger : Palette.Line;
         SummaryIcon.Text = isError ? "" : "";
-        SummaryIcon.Foreground = isError ? Palette.Red600 : Palette.Emerald600;
+        SummaryIcon.Foreground = isError ? Palette.Danger : Palette.Action;
         SummaryTitle.Text = title;
-        SummaryTitle.Foreground = isError ? Palette.Red800 : Palette.Emerald800;
+        SummaryTitle.Foreground = isError ? Palette.Danger : Palette.Ink;
         SummaryDetail.Text = detail;
-        SummaryDetail.Foreground = isError ? Palette.Red700 : Palette.Emerald700;
+        SummaryDetail.Foreground = Palette.InkSoft;
     }
 
     private void UpdateLogToggle()
@@ -480,6 +480,7 @@ public partial class MainWindow : Window, IAppHost
         else
         {
             pageLogs.Remove(Current.Command);
+            activePage?.ClearLog();
         }
         UpdateLogToggle();
         Report("Đã xóa nội dung nhật ký.", StatusKind.Ready);

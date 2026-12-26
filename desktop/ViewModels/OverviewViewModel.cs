@@ -91,9 +91,9 @@ public sealed class OverviewViewModel : PageViewModel
     public bool HasDrive => drive != null;
     public bool IsNearlyFull => drive?.NearlyFull == true;
     public string DriveUsedPrefix => drive == null ? "Chưa đọc được dung lượng ổ đĩa." : $"Ổ {drive.Name.TrimEnd('\\')} đang dùng ";
-    public string DriveUsedSize => drive == null ? "" : FormatDriveSize(drive.Used);
-    public string DriveFreeSize => drive == null ? "" : FormatDriveSize(drive.Free);
-    public string DriveTotalSize => drive == null ? "" : FormatDriveSize(drive.Total);
+    public string DriveUsedSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Used));
+    public string DriveFreeSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Free));
+    public string DriveTotalSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Total));
     public string DriveUsedTooltip => drive == null ? DriveUsedPrefix : $"{DriveUsedPrefix}{DriveUsedSize}";
 
     public IReadOnlyList<DiskSegment> Segments => segments;
@@ -142,7 +142,7 @@ public sealed class OverviewViewModel : PageViewModel
         {
             if (phase is CleanPhase.Ready or CleanPhase.Cleaning)
             {
-                int count = Groups.Count(g => g.Owner);
+                int count = Groups.Count(g => g.IsSelected && g.Owner);
                 return count > 0 ? $"và {count} nhóm chưa ước tính được" : "";
             }
             if (phase is CleanPhase.Cleaned or CleanPhase.CleanFailed)
@@ -359,6 +359,7 @@ public sealed class OverviewViewModel : PageViewModel
         Raise(nameof(SelectionText));
         Raise(nameof(HeadlineText));
         Raise(nameof(HeadlineSize));
+        Raise(nameof(UnsizedText));
         ActionsChanged();
         RefreshCommands();
     }
@@ -476,11 +477,4 @@ public sealed class OverviewViewModel : PageViewModel
 
     private static long AddBytes(long current, long add) =>
         add <= 0 ? current : (add >= long.MaxValue - current ? long.MaxValue : current + add);
-
-    private static string FormatDriveSize(long bytes)
-    {
-        const double GB = 1073741824d;
-        if (bytes >= 10L * 1073741824L) return $"{bytes / GB:N0} GB";
-        return Format.Bytes(bytes);
-    }
 }

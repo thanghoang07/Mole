@@ -41,10 +41,12 @@ internal static class UninstallCatalog
                 : (string.IsNullOrWhiteSpace(r.ver) ? r.pub : $"{r.pub}, v{r.ver}"),
             IsStore = r.isStore,
             SourceLabel = r.isStore ? "Store" : "Desktop",
-            BadgeBg = r.isStore ? Palette.Blue50 : Palette.Gray100,
-            BadgeFg = r.isStore ? Palette.Blue700 : Palette.Gray600,
+            BadgeBg = r.isStore ? Palette.Free : Palette.Canvas,
+            BadgeFg = r.isStore ? Palette.Action : Palette.InkSoft,
             SizeKb = r.sizeKb,
-            SizeText = string.IsNullOrWhiteSpace(r.sizeText) ? "—" : r.sizeText,
+            SizeText = r.sizeKb > 0
+                ? Format.Bytes(ToBytes(r.sizeKb))
+                : (string.IsNullOrWhiteSpace(r.sizeText) ? "—" : r.sizeText),
             SizePercent = r.sizeKb > 0 ? Math.Max(3, Math.Min(100, 100d * r.sizeKb / maxSizeKb)) : 0,
             Method = string.IsNullOrWhiteSpace(r.method) ? "Trình gỡ mặc định" : r.method
         }).ToList();
@@ -72,4 +74,7 @@ internal static class UninstallCatalog
             _ => filtered.OrderByDescending(a => a.SizeKb).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
         }).ToList();
     }
+
+    private static long ToBytes(long sizeKb) =>
+        sizeKb >= long.MaxValue / 1024L ? long.MaxValue : sizeKb * 1024L;
 }

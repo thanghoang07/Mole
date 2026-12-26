@@ -9,6 +9,7 @@
 
     <Window.Resources>
         <Style x:Key="MenuNavItemStyle" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
             <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Margin" Value="8,1"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -122,19 +123,19 @@
                 <ProgressBar Grid.Row="1" Name="BusyBar" Height="3" IsIndeterminate="True" Foreground="{StaticResource Action}" Background="{StaticResource Free}"
                              BorderThickness="0" Margin="0,0,0,10" Visibility="Hidden"/>
 
-                <!-- Compact Result Summary Banner (Clean / Optimize) -->
-                <Border Grid.Row="2" Name="SummaryBanner" Background="{StaticResource Emerald50}" BorderBrush="{StaticResource Emerald200}" BorderThickness="1"
-                        CornerRadius="8" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
+                <!-- Compact Result Summary Banner (Error) -->
+                <Border Grid.Row="2" Name="SummaryBanner" Background="White" BorderBrush="{StaticResource Danger}" BorderThickness="1"
+                        CornerRadius="4" Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Name="SummaryIcon" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                   FontSize="16" Foreground="{StaticResource Emerald600}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock Name="SummaryIcon" Text="&#xE783;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="16" Foreground="{StaticResource Danger}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Name="SummaryTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource Emerald800}"/>
-                            <TextBlock Name="SummaryDetail" FontSize="12" Foreground="{StaticResource Emerald700}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            <TextBlock Name="SummaryTitle" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Danger}"/>
+                            <TextBlock Name="SummaryDetail" FontSize="12" Foreground="{StaticResource InkSoft}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -149,18 +150,18 @@
                     <views:StatusPage x:Name="StatusView" Visibility="Collapsed"/>
 
                     <!-- Unified Light Console / Log Panel -->
-                    <Border Name="LogContainer" Background="White" CornerRadius="8" BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+                    <Border Name="LogContainer" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="36"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
-                            <Border Background="{StaticResource Canvas}" CornerRadius="7,7,0,0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,0">
+                            <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,0">
                                 <Grid>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Action}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Nhật ký &amp; Kết quả chi tiết" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Button Name="CopyLogBtn" Click="CopyLog_Click" Content="Sao chép" Style="{StaticResource SmallBtn}"/>
@@ -171,8 +172,8 @@
 
                             <local:LogView Grid.Row="1" x:Name="Log" AutomationProperties.Name="Kết quả"
                                      VerticalScrollBarVisibility="Auto" Padding="14"
-                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12.5"
-                                     Background="{StaticResource Neutral50}" Foreground="{StaticResource Ink}" BorderThickness="0"
+                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12"
+                                     Background="{StaticResource Canvas}" Foreground="{StaticResource Ink}" BorderThickness="0"
                                      CaretBrush="{StaticResource Action}" SelectionBrush="{StaticResource Free}"/>
                         </Grid>
                     </Border>

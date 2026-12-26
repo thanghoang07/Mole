@@ -250,34 +250,53 @@ public sealed class UninstallViewModel : PageViewModel
 
             bool ok = !Gate.Stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
             ok &= CliOutcome.OperationSucceeded(resultLine, preview: !isApply);
-            if (!isApply && ok)
-            {
-                MarkPreviewed(app.Id);
-                Host.Report($"Đã xem trước {app.Name}.", StatusKind.Success);
-            }
-            else if (isApply && ok)
-            {
-                previewedId = null;
-                all.RemoveAll(a => a.Id == app.Id);
-                ApplyFilter();
-                Host.DiskChanged();
-                PreviewLog += Environment.NewLine + $"✓ Đã gỡ '{app.Name}' thành công.";
-                Host.Report($"Đã gỡ '{app.Name}' thành công.", StatusKind.Success);
-            }
-            else
-            {
-                Host.Report("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error);
-            }
+            FinishRun(app, isApply, Gate.Stopped, ok);
         }
         catch (Exception ex)
         {
-            PreviewLog += ex.Message + Environment.NewLine;
-            Host.Report("Không thể hoàn tất thao tác.", StatusKind.Error);
+            FinishRun(app, isApply, Gate.Stopped, ok: false, error: ex.Message);
         }
         finally
         {
             IsListEnabled = true;
             Gate.Exit();
+        }
+    }
+
+    internal void FinishRun(AppItem app, bool isApply, bool stopped, bool ok, string? error = null)
+    {
+        if (!isApply && stopped)
+        {
+            previewedId = null;
+            RefreshCommands();
+            ActionsChanged();
+            PreviewLog += "Đã hủy xem trước." + Environment.NewLine;
+            Host.Report("Đã hủy xem trước.", StatusKind.Info);
+            return;
+        }
+        if (error != null)
+        {
+            PreviewLog += error + Environment.NewLine;
+            Host.Report("Không thể hoàn tất thao tác.", StatusKind.Error);
+            return;
+        }
+        if (!isApply && ok)
+        {
+            MarkPreviewed(app.Id);
+            Host.Report($"Đã xem trước {app.Name}.", StatusKind.Success);
+        }
+        else if (isApply && ok)
+        {
+            previewedId = null;
+            all.RemoveAll(a => a.Id == app.Id);
+            ApplyFilter();
+            Host.DiskChanged();
+            PreviewLog += Environment.NewLine + $"✓ Đã gỡ '{app.Name}' thành công.";
+            Host.Report($"Đã gỡ '{app.Name}' thành công.", StatusKind.Success);
+        }
+        else
+        {
+            Host.Report("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error);
         }
     }
 

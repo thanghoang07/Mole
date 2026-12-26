@@ -24,10 +24,24 @@ public class ViewSmokeTests
     [Fact]
     public void XamlBrushesMatchPaletteColours() => RunSta(() =>
     {
-        foreach (var field in typeof(Palette).GetFields(BindingFlags.Public | BindingFlags.Static))
+        var paletteFields = typeof(Palette).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => typeof(SolidColorBrush).IsAssignableFrom(f.FieldType))
+            .ToDictionary(f => f.Name, f => (SolidColorBrush)f.GetValue(null)!);
+
+        foreach (var (name, expected) in paletteFields)
         {
-            if (Application.Current.TryFindResource(field.Name) is SolidColorBrush xaml)
-                Assert.Equal(((SolidColorBrush)field.GetValue(null)!).Color, xaml.Color);
+            var xaml = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource(name));
+            Assert.Equal(expected.Color, xaml.Color);
+        }
+
+        var styles = Application.Current.Resources.MergedDictionaries[0];
+        foreach (System.Collections.DictionaryEntry entry in styles)
+        {
+            if (entry.Key is string key && entry.Value is SolidColorBrush brush)
+            {
+                Assert.True(paletteFields.TryGetValue(key, out var paletteBrush), $"Styles.xaml brush '{key}' missing from Palette.cs");
+                Assert.Equal(paletteBrush!.Color, brush.Color);
+            }
         }
 
         var semantic = new[]
@@ -35,16 +49,13 @@ public class ViewSmokeTests
             nameof(Palette.Canvas), nameof(Palette.Ink), nameof(Palette.InkSoft),
             nameof(Palette.Used), nameof(Palette.Reclaimable), nameof(Palette.Free),
             nameof(Palette.Action), nameof(Palette.ActionHover),
-            nameof(Palette.Danger), nameof(Palette.DangerHover), nameof(Palette.Line)
+            nameof(Palette.Danger), nameof(Palette.DangerHover), nameof(Palette.Line),
+            nameof(Palette.Amber50), nameof(Palette.Amber200), nameof(Palette.Amber800)
         };
         foreach (var name in semantic)
-        {
-            var xaml = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource(name));
-            var expected = (SolidColorBrush)typeof(Palette).GetField(name, BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-            Assert.Equal(expected.Color, xaml.Color);
-        }
+            Assert.True(paletteFields.ContainsKey(name), name);
 
-        Assert.Equal(Palette.Canvas.Color, Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("WindowBackground")).Color);
+        Assert.Null(Application.Current.TryFindResource("WindowBackground"));
         Assert.Null(Application.Current.TryFindResource("AccentBtn"));
     });
 
@@ -524,6 +535,331 @@ public class ViewSmokeTests
                 window.Close();
             }
         }
+    });
+
+    [Fact]
+    public void AnalyzeStatusAndOptimizePagesRenderAt880And680() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        var sizes = new[] { (Width: 880, Height: 640), (Width: 680, Height: 480) };
+
+        foreach (var (width, height) in sizes)
+        {
+            var pages = new (string Name, UserControl View, Action<UserControl> Verify)[]
+            {
+                ("AnalyzePage", new AnalyzePage { DataContext = BuildSampleAnalyze() }, view =>
+                {
+                    var grid = Assert.IsType<DataGrid>(view.FindName("EntriesGrid"));
+                    Assert.True(grid.ActualHeight >= 90d, $"AnalyzePage {width}x{height} EntriesGrid height was {grid.ActualHeight}");
+                }),
+                ("StatusPage", new StatusPage { DataContext = BuildSampleStatus() }, view =>
+                {
+                    var scroll = Assert.IsType<ScrollViewer>(view.FindName("PageScroll"));
+                    Assert.True(scroll.ActualHeight >= 90d, $"StatusPage {width}x{height} PageScroll height was {scroll.ActualHeight}");
+                    Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+                }),
+                ("OptimizePage", new OptimizePage { DataContext = BuildSampleOptimize() }, view =>
+                {
+                    var footerSub = Assert.IsType<TextBlock>(view.FindName("FooterSubText"));
+                    Assert.Equal(Visibility.Visible, footerSub.Visibility);
+                    Assert.True(footerSub.ActualHeight > 0d, $"OptimizePage {width}x{height} FooterSub should be visible");
+                    var scroll = Assert.IsType<ScrollViewer>(view.FindName("StepsScroll"));
+                    Assert.True(scroll.ActualHeight >= 90d, $"OptimizePage {width}x{height} StepsScroll height was {scroll.ActualHeight}");
+                    Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+                }),
+            };
+
+            foreach (var (name, view, verify) in pages)
+            {
+                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var window = new Window
+                {
+                    Content = host,
+                    Width = width,
+                    Height = height,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    Left = -20000
+                };
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(width, host.ActualWidth);
+                    Assert.Equal(height, host.ActualHeight);
+                    verify(view);
+                    if (snapshotDir != null)
+                    {
+                        Directory.CreateDirectory(snapshotDir);
+                        Snapshot(host, Path.Combine(snapshotDir, $"{name}-{width}x{height}.png"));
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        }
+    });
+
+    [Fact]
+    public void AnalyzeStatusAndOptimizePagesFitAt680x340() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+
+        var cases = new (string SnapshotName, UserControl View, Action<UserControl> Verify)[]
+        {
+            ("AnalyzePage-Compact-680x340.png", new AnalyzePage { DataContext = BuildSampleAnalyze() }, view =>
+            {
+                var grid = Assert.IsType<DataGrid>(view.FindName("EntriesGrid"));
+                Assert.True(grid.ActualHeight >= 90d, $"AnalyzePage 680x340 EntriesGrid height was {grid.ActualHeight}");
+            }),
+            ("StatusPage-Compact-680x340.png", new StatusPage { DataContext = BuildSampleStatus() }, view =>
+            {
+                var scroll = Assert.IsType<ScrollViewer>(view.FindName("PageScroll"));
+                Assert.True(scroll.ActualHeight >= 90d, $"StatusPage 680x340 PageScroll height was {scroll.ActualHeight}");
+                Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            }),
+            ("OptimizePage-Compact-680x340.png", new OptimizePage { DataContext = BuildSampleOptimize() }, view =>
+            {
+                var footerSub = Assert.IsType<TextBlock>(view.FindName("FooterSubText"));
+                Assert.Equal(Visibility.Visible, footerSub.Visibility);
+                Assert.True(footerSub.ActualHeight > 0d, "OptimizePage 680x340 FooterSub should be visible");
+                var scroll = Assert.IsType<ScrollViewer>(view.FindName("StepsScroll"));
+                Assert.True(scroll.ActualHeight >= 90d, $"OptimizePage 680x340 StepsScroll height was {scroll.ActualHeight}");
+                Assert.Equal(ScrollBarVisibility.Auto, scroll.VerticalScrollBarVisibility);
+            }),
+        };
+
+        foreach (var (snapshotName, view, verify) in cases)
+        {
+            var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+            var window = new Window
+            {
+                Content = host,
+                Width = 680,
+                Height = 340,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                Left = -20000
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Assert.Equal(680d, host.ActualWidth);
+                Assert.Equal(340d, host.ActualHeight);
+                verify(view);
+                if (snapshotDir != null)
+                {
+                    Directory.CreateDirectory(snapshotDir);
+                    Snapshot(host, Path.Combine(snapshotDir, snapshotName));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    });
+
+    private static AnalyzeViewModel BuildSampleAnalyze()
+    {
+        var vm = new AnalyzeViewModel(new FakeHost());
+        vm.LoadQuickTargets();
+        vm.LoadJson("""
+            {"path":"C:\\Users\\Developer\\Documents\\LongWorkspaceFolder\\ProjectAlpha",
+             "total_size":10737418240,
+             "scan_status":"partial",
+             "entries":[
+               {"name":"node_modules-and-very-long-cached-build-artifacts-directory-name","path":"C:\\Users\\Developer\\Documents\\LongWorkspaceFolder\\ProjectAlpha\\node_modules","size":6442450944,"is_dir":true,"cleanable":true},
+               {"name":"assets-high-resolution-media-and-uncompressed-video-archive","path":"C:\\Users\\Developer\\Documents\\LongWorkspaceFolder\\ProjectAlpha\\assets","size":3221225472,"is_dir":true,"cleanable":false},
+               {"name":"database-production-backup-2026-12-26-full-snapshot.bak","path":"C:\\Users\\Developer\\Documents\\LongWorkspaceFolder\\ProjectAlpha\\database.bak","size":1073741824,"is_dir":false,"cleanable":false}
+             ],
+             "large_files":[
+               {"path":"C:\\Users\\Developer\\Documents\\LongWorkspaceFolder\\ProjectAlpha\\assets\\recording-full-4k.mp4","size":2147483648}
+             ]}
+            """);
+        return vm;
+    }
+
+    private static StatusViewModel BuildSampleStatus()
+    {
+        var vm = new StatusViewModel(new FakeHost());
+        vm.ApplyJson("""{"host":"WORKSTATION-DEV","cpu":{"usage":42.0,"core_count":8,"logical_cpu":16},"memory":{"used_percent":74.0,"used":11811160064,"total":17179869184,"available":5368709120,"cached":1073741824},"health_score":82}""");
+        vm.ApplyJson("""{"host":"WORKSTATION-DEV","cpu":{"usage":68.5,"core_count":8,"logical_cpu":16},"memory":{"used_percent":85.0,"used":14602888806,"total":17179869184,"available":2576980378,"cached":1073741824},"health_score":76}""");
+        vm.ApplyJson("""
+            {"host":"WORKSTATION-DEV","uptime":"4d 6h","procs":184,
+             "hardware":{"model":"ThinkPad X1 Carbon Gen 12","cpu_model":"Intel Core Ultra 7 155U","os_version":"Windows 11 Pro 24H2"},
+             "cpu":{"usage":92.5,"core_count":12,"logical_cpu":14},
+             "memory":{"used_percent":91.2,"used":15668040695,"total":17179869184,"available":1511828489,"cached":1073741824},
+             "health_score":84,"health_score_msg":"Excellent",
+             "disk_io":{"read_rate":14.2,"write_rate":6.8},
+             "disks":[
+               {"device":"C:","mount":"C:","fstype":"NTFS","used_percent":92.5,"used":236404490240,"total":255550554112,"external":false},
+               {"device":"D:","mount":"D:","fstype":"exFAT","used_percent":48.0,"used":257698037760,"total":536870912000,"external":true}
+             ],
+             "network":[
+               {"name":"Intel Wi-Fi 6E AX211 160MHz Wireless Network Adapter","ip":"192.168.1.42","rx_rate_mbs":4.25,"tx_rate_mbs":1.10},
+               {"name":"Ethernet","ip":"","rx_rate_mbs":0,"tx_rate_mbs":0}
+             ],
+             "top_processes":[
+               {"pid":4120,"name":"devenv-enterprise-background-analyzer.exe","cpu":45.2,"memory_bytes":2415919104},
+               {"pid":8812,"name":"chrome.exe","cpu":22.8,"memory_bytes":1610612736},
+               {"pid":1204,"name":"dotnet.exe","cpu":14.0,"memory_bytes":805306368}
+             ]}
+            """);
+        return vm;
+    }
+
+    private static OptimizeViewModel BuildSampleOptimize()
+    {
+        var vm = new OptimizeViewModel(new FakeHost(), isAdministrator: false);
+        vm.CompletePreview("""
+            ====================
+            ⚙ System: Windows 11 Pro | RAM 16 GB
+            ➤ Disk Health
+              ✓ C: - Healthy
+            ➤ DNS Cache
+              ○ Would flush DNS cache
+            ➤ Disk Optimization
+              ⚠ Requires administrator privileges
+            ➤ Network Optimization
+              ⚠ Requires administrator privileges
+            ➤ Windows Update
+              Could not check Windows Update status
+            ➤ Startup Programs
+              12 startup programs
+            Would apply 1 optimization
+            Dry run complete - no changes made
+            """, ok: true);
+        return vm;
+    }
+
+    [Fact]
+    public void PurgeSelectionKeepsListTopAndScrollsSelectedRowIntoView() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("D:", 500L * gb, 92L * gb);
+        var entries = string.Join(",", Enumerable.Range(1, 20).Select(i =>
+            $$"""{"path":"D:\\Projects\\proj-{{i:D2}}","display_path":"~\\Projects\\proj-{{i:D2}}","total_size_kb":{{(25 - i) * 1000}},"artifact_count":2,"artifacts":[{"path":"D:\\Projects\\proj-{{i:D2}}\\node_modules","size_kb":{{(25 - i) * 700}}},{"path":"D:\\Projects\\proj-{{i:D2}}\\dist","size_kb":{{(25 - i) * 300}}}]}"""));
+
+        var vm = new PurgeViewModel(new FakeHost(), _ => drive);
+        vm.LoadJson("[" + entries + "]");
+
+        var view = new PurgePage { DataContext = vm };
+        var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+        var window = new Window
+        {
+            Content = host,
+            Width = 880,
+            Height = 640,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            Left = -20000
+        };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+            var projectsList = Assert.IsType<ListBox>(view.FindName("ProjectsList"));
+            var driveSection = Assert.IsType<Grid>(view.FindName("DriveSection"));
+            Assert.Equal(0d, driveSection.ActualHeight);
+
+            double topBefore = projectsList.TransformToAncestor(view).Transform(new Point(0, 0)).Y;
+            double heightBefore = projectsList.ActualHeight;
+
+            ProjectItem? lastVisible = null;
+            int lastVisibleIndex = -1;
+            for (int i = 0; i < vm.Projects.Count; i++)
+            {
+                if (projectsList.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem container) continue;
+                double y = container.TransformToAncestor(projectsList).Transform(new Point(0, 0)).Y;
+                if (y >= -0.5d && y + container.ActualHeight <= projectsList.ActualHeight + 0.5d)
+                {
+                    lastVisible = vm.Projects[i];
+                    lastVisibleIndex = i;
+                }
+            }
+
+            Assert.NotNull(lastVisible);
+            Assert.InRange(lastVisibleIndex, 1, vm.Projects.Count - 2);
+            var beforeContainer = Assert.IsType<ListBoxItem>(projectsList.ItemContainerGenerator.ContainerFromItem(lastVisible));
+            Assert.Equal(lastVisible!.Name, System.Windows.Automation.AutomationProperties.GetName(beforeContainer));
+
+            vm.SelectedProject = lastVisible;
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+            Assert.True(driveSection.ActualHeight > 0d);
+            Assert.True(projectsList.ActualHeight < heightBefore,
+                $"Expected ProjectsList to shorten from {heightBefore:F1} when DriveSection appeared, got {projectsList.ActualHeight:F1}");
+
+            double topAfter = projectsList.TransformToAncestor(view).Transform(new Point(0, 0)).Y;
+            Assert.Equal(topBefore, topAfter, precision: 1);
+
+            var selectedContainer = Assert.IsType<ListBoxItem>(projectsList.ItemContainerGenerator.ContainerFromItem(lastVisible));
+            double itemTop = selectedContainer.TransformToAncestor(projectsList).Transform(new Point(0, 0)).Y;
+            double itemBottom = itemTop + selectedContainer.ActualHeight;
+            Assert.True(itemTop >= -0.5d && itemBottom <= projectsList.ActualHeight + 0.5d,
+                $"Selected row [{itemTop:F1}..{itemBottom:F1}] is outside list viewport [0..{projectsList.ActualHeight:F1}]");
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void DataGridColumnsSortByRowProperties() => RunSta(() =>
+    {
+        static bool IsNumeric(Type type) =>
+            type == typeof(int) || type == typeof(long) || type == typeof(double) || type == typeof(float) || type == typeof(decimal);
+
+        static void VerifyGrid(DataGrid grid, Type rowType, string[] numericHeaders)
+        {
+            var checkedHeaders = new List<string>();
+            foreach (var column in grid.Columns)
+            {
+                if (column.Header is not string header || string.IsNullOrWhiteSpace(header))
+                    continue;
+                checkedHeaders.Add(header);
+                Assert.False(string.IsNullOrWhiteSpace(column.SortMemberPath),
+                    $"{rowType.Name} column '{header}' has no SortMemberPath");
+                var prop = rowType.GetProperty(column.SortMemberPath, BindingFlags.Public | BindingFlags.Instance);
+                Assert.NotNull(prop);
+                if (numericHeaders.Contains(header, StringComparer.Ordinal))
+                    Assert.True(IsNumeric(prop!.PropertyType),
+                        $"{rowType.Name} column '{header}' sorts by '{column.SortMemberPath}' ({prop.PropertyType.Name}), expected numeric");
+            }
+
+            Assert.NotEmpty(checkedHeaders);
+            foreach (var expected in numericHeaders)
+                Assert.Contains(expected, checkedHeaders);
+        }
+
+        var analyze = new AnalyzePage();
+        var entriesGrid = Assert.IsType<DataGrid>(analyze.FindName("EntriesGrid"));
+        VerifyGrid(entriesGrid, typeof(AnalyzeRow), new[] { "Tỷ lệ", "Dung lượng" });
+
+        var status = new StatusPage();
+        var processesGrid = Assert.IsType<DataGrid>(status.FindName("ProcessesGrid"));
+        VerifyGrid(processesGrid, typeof(ProcessRow), new[] { "PID", "CPU", "RAM" });
     });
 
     /// <summary>Runs body on an STA thread with the app's shared styles loaded.</summary>

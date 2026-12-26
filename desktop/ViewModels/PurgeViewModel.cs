@@ -98,9 +98,9 @@ public sealed class PurgeViewModel : PageViewModel
     public bool HasDrive => drive != null;
     public bool IsNearlyFull => drive?.NearlyFull == true;
     public string DriveUsedPrefix => drive == null ? "" : $"Ổ {drive.Name.TrimEnd('\\')} đang dùng ";
-    public string DriveUsedSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Used));
-    public string DriveFreeSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Free));
-    public string DriveTotalSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Total));
+    public string DriveUsedSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Used));
+    public string DriveFreeSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Free));
+    public string DriveTotalSize => drive == null ? "" : Format.DriveBytes(Math.Max(0L, drive.Total));
     public string DriveUsedTooltip => drive == null ? "" : $"{DriveUsedPrefix}{DriveUsedSize}";
 
     public string SearchText { get => searchText; set { if (Set(ref searchText, value ?? "")) ApplyFilter(); } }
@@ -170,14 +170,18 @@ public sealed class PurgeViewModel : PageViewModel
     {
         previewedPath = id;
         this.previewedBytes = previewedBytes is > 0L ? previewedBytes : null;
+        RefreshSegments();
         RefreshCommands();
         ActionsChanged();
     }
 
-    private void ClearPreview()
+    internal void ClearPreview()
     {
         previewedPath = null;
         previewedBytes = null;
+        RefreshSegments();
+        RefreshCommands();
+        ActionsChanged();
     }
 
     private async Task LoadAsync(bool forceRefresh)
@@ -318,30 +322,11 @@ public sealed class PurgeViewModel : PageViewModel
 
             bool ok = !Gate.Stopped && process.ExitCode == 0 && string.IsNullOrWhiteSpace(errors);
             ok &= CliOutcome.OperationSucceeded(resultLine, preview: !isApply);
-            if (!isApply && ok)
-            {
-                MarkPreviewed(proj.Path, CliOutcome.FreedBytes(resultLine));
-                Host.Report($"Đã xem trước {proj.Name}.", StatusKind.Success);
-            }
-            else if (isApply && ok)
-            {
-                ClearPreview();
-                all.RemoveAll(p => p.Path == proj.Path);
-                ApplyFilter();
-                RefreshDrive();
-                Host.DiskChanged();
-                PreviewLog += Environment.NewLine + $"✓ Đã dọn sạch thư mục build của '{proj.Name}'.";
-                Host.Report($"Đã dọn dự án '{proj.Name}' thành công.", StatusKind.Success);
-            }
-            else
-            {
-                Host.Report("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error);
-            }
+            FinishRun(proj, isApply, Gate.Stopped, ok, CliOutcome.FreedBytes(resultLine));
         }
         catch (Exception ex)
         {
-            PreviewLog += ex.Message + Environment.NewLine;
-            Host.Report("Không thể hoàn tất thao tác.", StatusKind.Error);
+            FinishRun(proj, isApply, Gate.Stopped, ok: false, error: ex.Message);
         }
         finally
         {
@@ -351,15 +336,73 @@ public sealed class PurgeViewModel : PageViewModel
         }
     }
 
+    internal void FinishRun(ProjectItem proj, bool isApply, bool stopped, bool ok, long? freedBytes = null, string? error = null)
+    {
+        if (!isApply && stopped)
+        {
+            ClearPreview();
+            PreviewLog += "Đã hủy xem trước." + Environment.NewLine;
+            Host.Report("Đã hủy xem trước.", StatusKind.Info);
+            return;
+        }
+        if (error != null)
+        {
+            PreviewLog += error + Environment.NewLine;
+            Host.Report("Không thể hoàn tất thao tác.", StatusKind.Error);
+            return;
+        }
+        if (!isApply && ok)
+        {
+            MarkPreviewed(proj.Path, freedBytes);
+            Host.Report($"Đã xem trước {proj.Name}.", StatusKind.Success);
+        }
+        else if (isApply && ok)
+        {
+            ClearPreview();
+            all.RemoveAll(p => p.Path == proj.Path);
+            ApplyFilter();
+            RefreshDrive();
+            Host.DiskChanged();
+            PreviewLog += Environment.NewLine + $"✓ Đã dọn sạch thư mục build của '{proj.Name}'.";
+            Host.Report($"Đã dọn dự án '{proj.Name}' thành công.", StatusKind.Success);
+        }
+        else
+        {
+            Host.Report("Thao tác chưa hoàn tất. Xem chi tiết trong khung nhật ký bên phải.", StatusKind.Error);
+        }
+    }
+
     private void RefreshDrive()
     {
         Drive = selected == null ? null : readDrive(selected.Path);
-        Segments = BuildSegments(selected);
+        RefreshSegments();
     }
 
-    private static IReadOnlyList<DiskSegment> BuildSegments(ProjectItem? project)
+    private void RefreshSegments()
     {
-        if (project == null || project.Artifacts.Count == 0)
+        Segments = BuildSegments(selected, IsSelectedPreviewed ? previewedBytes : null);
+    }
+
+    private static IReadOnlyList<DiskSegment> BuildSegments(ProjectItem? project, long? previewedBytes)
+    {
+        if (project == null)
+            return Array.Empty<DiskSegment>();
+
+        var scanSegments = BuildScanSegments(project);
+        if (previewedBytes is > 0L)
+        {
+            long scanSum = 0L;
+            for (int i = 0; i < scanSegments.Count; i++)
+                scanSum = AddBytes(scanSum, scanSegments[i].Bytes);
+            if (previewedBytes.Value != scanSum)
+                return new[] { new DiskSegment("Thư mục build", previewedBytes.Value, Selected: true) };
+        }
+        return scanSegments;
+    }
+
+    private static IReadOnlyList<DiskSegment> BuildScanSegments(ProjectItem project)
+    {
+        if (project.Artifacts.Count == 0)
             return Array.Empty<DiskSegment>();
 
         var ordered = project.Artifacts
@@ -395,11 +438,4 @@ public sealed class PurgeViewModel : PageViewModel
 
     private static long AddBytes(long current, long add) =>
         add <= 0 ? current : (add >= long.MaxValue - current ? long.MaxValue : current + add);
-
-    private static string FormatDriveSize(long bytes)
-    {
-        const double GB = 1073741824d;
-        if (bytes >= 10L * 1073741824L) return $"{bytes / GB:N0} GB";
-        return Format.Bytes(bytes);
-    }
 }

@@ -13,26 +13,30 @@ public sealed class StatusViewModel : PageViewModel
     private readonly ScanSlot scan = new();
     private readonly Queue<double> cpuHistory = new();
     private readonly Queue<double> ramHistory = new();
+    private readonly PageAction[] pauseSecondary;
+    private readonly PageAction[] resumeSecondary;
     private LiveState live = LiveState.Running;
     private bool pausedByUser;
 
     private string hostText = "Đang kết nối cảm biến hệ thống…";
-    private string hardwareText = "Tự động cập nhật mỗi 2 giây · Có thể chuyển tab tự do";
+    private string hardwareText = "Tự động cập nhật mỗi 2 giây, có thể chuyển tab tự do";
     private string uptimeText = "";
     private string timeText = "Chưa có dữ liệu";
     private string cpuCoresText = "";
     private string cpuText = "--%";
+    private string cpuWarning = "";
     private double cpuValue;
     private string ramText = "--%";
+    private string ramWarning = "";
     private string ramDetail = "";
     private double ramValue;
-    private string ramExtra = "Còn trống: — · Đệm: —";
+    private string ramExtra = "Còn trống: —, Đệm: —";
     private string healthText = "--";
     private string healthMessage = "—";
     private double healthValue;
-    private Brush healthBrush = Palette.Emerald600;
-    private Brush healthBackground = Palette.Emerald50;
-    private string diskIoText = "Đọc: 0.0 MB/s  ·  Ghi: 0.0 MB/s";
+    private Brush healthBrush = Palette.Action;
+    private Brush healthBackground = Palette.Free;
+    private string diskIoText = "Đọc: 0.0 MB/s, Ghi: 0.0 MB/s";
     private IReadOnlyList<DiskStatusItem> disks = Array.Empty<DiskStatusItem>();
     private IReadOnlyList<NetStatusItem> network = Array.Empty<NetStatusItem>();
     private IReadOnlyList<ProcessRow> processes = Array.Empty<ProcessRow>();
@@ -40,9 +44,17 @@ public sealed class StatusViewModel : PageViewModel
     public StatusViewModel(IAppHost host) : base(host)
     {
         PauseCommand = Command(TogglePause);
+        RefreshCommand = Command(Refresh);
+        pauseSecondary = new[] { new PageAction("Tạm dừng", PauseCommand, ActionKind.Safe) };
+        resumeSecondary = new[] { new PageAction("Tiếp tục", PauseCommand, ActionKind.Safe) };
     }
 
     public RelayCommand PauseCommand { get; }
+    public RelayCommand RefreshCommand { get; }
+    public override System.Windows.Input.ICommand RefreshShortcut => RefreshCommand;
+
+    public override IReadOnlyList<PageAction> SecondaryActions =>
+        live == LiveState.Running ? pauseSecondary : resumeSecondary;
 
     public string HostText { get => hostText; private set => Set(ref hostText, value); }
     public string HardwareText { get => hardwareText; private set => Set(ref hardwareText, value); }
@@ -50,8 +62,10 @@ public sealed class StatusViewModel : PageViewModel
     public string TimeText { get => timeText; private set => Set(ref timeText, value); }
     public string CpuCoresText { get => cpuCoresText; private set => Set(ref cpuCoresText, value); }
     public string CpuText { get => cpuText; private set => Set(ref cpuText, value); }
+    public string CpuWarning { get => cpuWarning; private set => Set(ref cpuWarning, value); }
     public double CpuValue { get => cpuValue; private set => Set(ref cpuValue, value); }
     public string RamText { get => ramText; private set => Set(ref ramText, value); }
+    public string RamWarning { get => ramWarning; private set => Set(ref ramWarning, value); }
     public string RamDetail { get => ramDetail; private set => Set(ref ramDetail, value); }
     public double RamValue { get => ramValue; private set => Set(ref ramValue, value); }
     public string RamExtra { get => ramExtra; private set => Set(ref ramExtra, value); }
@@ -69,10 +83,10 @@ public sealed class StatusViewModel : PageViewModel
     public IReadOnlyList<double> CpuHistory => cpuHistory.ToArray();
     public IReadOnlyList<double> RamHistory => ramHistory.ToArray();
 
-    public Brush LiveBackground => live == LiveState.Running ? Palette.Emerald50 : Palette.Gray100;
-    public Brush LiveBorder => live == LiveState.Running ? Palette.Emerald200 : Palette.Gray300;
-    public Brush LiveDot => live == LiveState.Running ? Palette.Emerald500 : Palette.Gray500;
-    public Brush LiveForeground => live == LiveState.Running ? Palette.Emerald800 : Palette.Gray600;
+    public Brush LiveBackground => live == LiveState.Running ? Palette.Free : Palette.Canvas;
+    public Brush LiveBorder => Palette.Line;
+    public Brush LiveDot => live == LiveState.Running ? Palette.Action : Palette.InkSoft;
+    public Brush LiveForeground => live == LiveState.Running ? Palette.Action : Palette.InkSoft;
     public string LiveLabel => live switch
     {
         LiveState.Running => "Trực tiếp",
@@ -91,9 +105,15 @@ public sealed class StatusViewModel : PageViewModel
 
     public override void Shutdown() => scan.Stop();
 
+    private void Refresh()
+    {
+        pausedByUser = false;
+        Start();
+    }
+
     private void TogglePause()
     {
-        if (pausedByUser)
+        if (pausedByUser || live != LiveState.Running)
         {
             pausedByUser = false;
             Start();
@@ -122,6 +142,7 @@ public sealed class StatusViewModel : PageViewModel
         Raise(nameof(LiveForeground));
         Raise(nameof(LiveLabel));
         Raise(nameof(PauseLabel));
+        ActionsChanged();
     }
 
     private async Task RunLoopAsync(int runId)
@@ -176,12 +197,14 @@ public sealed class StatusViewModel : PageViewModel
 
         if (s.CpuCoresText != null) CpuCoresText = s.CpuCoresText;
         CpuText = $"{s.Cpu:N1}%";
+        CpuWarning = s.CpuWarning;
         CpuValue = Math.Clamp(s.Cpu, 0, 100);
         Push(cpuHistory, s.Cpu, nameof(CpuHistory));
 
         if (s.Memory != null)
         {
             RamText = s.Memory.Value;
+            RamWarning = s.RamWarning;
             RamDetail = s.Memory.Detail;
             RamValue = Math.Clamp(s.MemoryPercent, 0, 100);
             RamExtra = s.Memory.Extra;

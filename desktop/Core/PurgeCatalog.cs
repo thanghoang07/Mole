@@ -66,12 +66,14 @@ internal static class PurgeCatalog
                         ? aPath.Substring(path.Length).TrimStart('\\', '/')
                         : aPath;
                     if (string.IsNullOrWhiteSpace(rel)) rel = Path.GetFileName(aPath);
+                    long aSizeKb = a.Long("size_kb");
+                    var aSizeText = a.Str("size_text");
                     arts.Add(new ArtifactItem
                     {
                         FullPath = aPath,
                         RelativePath = rel,
-                        SizeKb = a.Long("size_kb"),
-                        SizeText = a.Str("size_text")
+                        SizeKb = aSizeKb,
+                        SizeText = aSizeKb > 0 ? Format.Bytes(ToBytes(aSizeKb)) : aSizeText
                     });
                 }
             }
@@ -84,7 +86,9 @@ internal static class PurgeCatalog
             Name = Path.GetFileName(r.path.TrimEnd('\\', '/')) is { Length: > 0 } n ? n : r.path,
             DisplayPath = r.displayPath,
             TotalSizeKb = r.sizeKb,
-            TotalSizeText = string.IsNullOrWhiteSpace(r.sizeText) ? Format.Bytes(r.sizeKb * 1024L) : r.sizeText,
+            TotalSizeText = r.sizeKb > 0
+                ? Format.Bytes(ToBytes(r.sizeKb))
+                : (string.IsNullOrWhiteSpace(r.sizeText) ? Format.Bytes(0L) : r.sizeText),
             SizePercent = r.sizeKb > 0 ? Math.Max(4, Math.Min(100, 100d * r.sizeKb / maxSizeKb)) : 0,
             ArtifactCount = r.artifacts.Count,
             CountBadge = $"{r.artifacts.Count} thư mục",
@@ -111,4 +115,7 @@ internal static class PurgeCatalog
             _ => filtered.OrderByDescending(p => p.TotalSizeKb).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
         }).ToList();
     }
+
+    private static long ToBytes(long sizeKb) =>
+        sizeKb >= long.MaxValue / 1024L ? long.MaxValue : sizeKb * 1024L;
 }
