@@ -9,64 +9,68 @@
         </Grid.RowDefinitions>
 
         <!-- Top Stats + Filter Toolbar -->
-        <Border Grid.Row="0" Style="{StaticResource Card}" Padding="12,10" Margin="0,0,0,8">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-                <!-- Summary Strip -->
-                <Grid Grid.Row="0" Margin="0,0,0,10">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SummaryCount}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                        <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="{StaticResource Gray500}" Margin="10,0,0,0"/>
-                    </StackPanel>
-                    <Button Command="{Binding RefreshCommand}" HorizontalAlignment="Right"
-                            Content="&#xE72C;  Làm mới" AutomationProperties.Name="Làm mới" FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}"/>
-                </Grid>
-
-                <!-- Search + Source Filter + Sort -->
-                <Grid Grid.Row="1">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <TextBox Style="{StaticResource SearchBox}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.Name="Tìm ứng dụng"/>
-
-                    <ComboBox Grid.Column="1" SelectedIndex="{Binding SourceIndex}" Width="140" Height="32" Margin="8,0,0,0"
-                              VerticalContentAlignment="Center">
-                        <ComboBoxItem Content="Tất cả nguồn"/>
-                        <ComboBoxItem Content="Desktop (Win32)"/>
-                        <ComboBoxItem Content="Microsoft Store"/>
-                    </ComboBox>
-
-                    <ComboBox Grid.Column="2" SelectedIndex="{Binding SortIndex}" Width="168" Height="32" Margin="8,0,0,0"
-                              VerticalContentAlignment="Center">
-                        <ComboBoxItem Content="Dung lượng giảm dần"/>
-                        <ComboBoxItem Content="Tên A → Z"/>
-                        <ComboBoxItem Content="Nhà phát hành"/>
-                    </ComboBox>
-                </Grid>
+            <!-- Summary Strip -->
+            <Grid Grid.Row="0" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding SummaryCount}" Style="{StaticResource BodyText}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding SummaryCount}"/>
+                <TextBlock Grid.Column="1" Text="{Binding SummarySize}" Style="{StaticResource Caption}"
+                           VerticalAlignment="Center" Margin="10,0,10,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding SummarySize}"/>
+                <Button Grid.Column="2" Command="{Binding RefreshCommand}" Margin="0"
+                        Content="&#xE72C;  Làm mới" AutomationProperties.Name="Làm mới"
+                        FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}"/>
             </Grid>
-        </Border>
+
+            <!-- Search + Source Filter + Sort -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBox Style="{StaticResource SearchBox}" Height="34" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Tìm ứng dụng"/>
+
+                <ComboBox Grid.Column="1" SelectedIndex="{Binding SourceIndex}" Width="136" Height="34" Margin="8,0,0,0"
+                          VerticalContentAlignment="Center">
+                    <ComboBoxItem Content="Tất cả nguồn"/>
+                    <ComboBoxItem Content="Desktop (Win32)"/>
+                    <ComboBoxItem Content="Microsoft Store"/>
+                </ComboBox>
+
+                <ComboBox Grid.Column="2" SelectedIndex="{Binding SortIndex}" Width="164" Height="34" Margin="8,0,0,0"
+                          VerticalContentAlignment="Center">
+                    <ComboBoxItem Content="Dung lượng giảm dần"/>
+                    <ComboBoxItem Content="Tên A → Z"/>
+                    <ComboBoxItem Content="Nhà phát hành"/>
+                </ComboBox>
+            </Grid>
+        </Grid>
 
         <!-- Non-blocking Load Bar -->
         <ProgressBar Grid.Row="1" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" Height="3" IsIndeterminate="True"
-                     Foreground="{StaticResource Teal700}" Background="{StaticResource Gray200}" BorderThickness="0" Margin="0,0,0,8"/>
+                     Foreground="{StaticResource Action}" Background="{StaticResource Free}" BorderThickness="0" Margin="0,0,0,6"/>
 
         <!-- Master-Detail Body -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.35*"/>
+                <ColumnDefinition Width="1.25*"/>
                 <ColumnDefinition Width="1*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Left: Installed Apps List -->
-            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,8,0" ClipToBounds="True">
+            <!-- Left: Installed Apps List (flat rows, no card corners) -->
+            <Border Grid.Column="0" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1,1,0,1" ClipToBounds="True">
                 <ListBox ItemsSource="{Binding Apps}" SelectedItem="{Binding SelectedApp}" IsEnabled="{Binding IsListEnabled}" BorderThickness="0" Background="Transparent"
                          HorizontalContentAlignment="Stretch"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -79,19 +83,27 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gray900}" TextTrimming="CharacterEllipsis"/>
-                                        <Border Background="{Binding BadgeBg}" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding SourceLabel}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding BadgeFg}"/>
+                                <StackPanel Margin="0,0,10,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                                                   VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Background="{Binding BadgeBg}" CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SourceLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding BadgeFg}"/>
                                         </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding PublisherLine}" FontSize="11.5" Foreground="{StaticResource Gray500}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                    <TextBlock Text="{Binding PublisherLine}" Style="{StaticResource Caption}" Margin="0,2,0,0"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding PublisherLine}"/>
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Width="92">
-                                    <TextBlock Text="{Binding SizeText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray800}" TextAlignment="Right"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Width="84">
+                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource SizeText}" FontSize="12" FontWeight="SemiBold"
+                                               TextAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip="{Binding SizeText}"/>
                                     <ProgressBar Value="{Binding SizePercent}" Maximum="100" Height="4" Margin="0,4,0,0"
-                                                 Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Teal700}"/>
+                                                 Style="{StaticResource FlatProgressBar}" Foreground="{StaticResource Used}" Background="{StaticResource Free}"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -99,71 +111,67 @@
                 </ListBox>
             </Border>
 
-            <!-- Right: App Details & Inline Preview Card -->
-            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+            <!-- Right: App Details & Inline Preview (no card, separated by Line) -->
+            <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="14,0,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid MinHeight="240"
+                          Height="{Binding ViewportHeight, Mode=OneWay, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*" MinHeight="92"/>
+                        </Grid.RowDefinitions>
 
-                    <!-- Selected App Header -->
-                    <StackPanel Grid.Row="0">
-                        <TextBlock Text="{Binding DetailName}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Gray900}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding DetailPublisher}" FontSize="12" Foreground="{StaticResource Gray500}" Margin="0,3,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
+                        <!-- Selected App Header -->
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="{Binding DetailName}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Ink}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailName}"/>
+                            <TextBlock Text="{Binding DetailPublisher}" Style="{StaticResource Caption}" Margin="0,2,0,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailPublisher}"/>
+                        </StackPanel>
 
-                    <!-- Metadata Badges Grid -->
-                    <Border Grid.Row="1" Background="{StaticResource Gray50}" BorderBrush="{StaticResource Gray100}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,12,0,12">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6">
-                                <TextBlock Text="Dung lượng" FontSize="11" Foreground="{StaticResource Gray500}"/>
-                                <TextBlock Text="{Binding DetailSize}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6">
-                                <TextBlock Text="Nguồn cài đặt" FontSize="11" Foreground="{StaticResource Gray500}"/>
-                                <TextBlock Text="{Binding DetailSource}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gray900}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
-                                <TextBlock Text="Phương thức gỡ" FontSize="11" Foreground="{StaticResource Gray500}"/>
-                                <TextBlock Text="{Binding DetailMethod}" FontSize="12" Foreground="{StaticResource Gray700}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                        <!-- Compact Metadata Strip -->
+                        <Border Grid.Row="1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,1" Padding="0,5" Margin="0,5,0,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,4">
+                                    <TextBlock Text="Dung lượng" Style="{StaticResource Caption}"/>
+                                    <TextBlock Text="{Binding DetailSize}" Style="{StaticResource SizeText}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailSize}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="8,0,0,4">
+                                    <TextBlock Text="Nguồn cài đặt" Style="{StaticResource Caption}"/>
+                                    <TextBlock Text="{Binding DetailSource}" Style="{StaticResource BodyText}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailSource}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                                    <TextBlock Text="Phương thức gỡ" Style="{StaticResource Caption}"/>
+                                    <TextBlock Text="{Binding DetailMethod}" FontSize="12" Foreground="{StaticResource Ink}"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailMethod}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 
-                    <!-- Inline Preview Label -->
-                    <TextBlock Grid.Row="2" Text="Kết quả xem trước &amp; nhật ký gỡ" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gray600}" Margin="0,0,0,6"/>
+                        <!-- Inline Preview Label -->
+                        <TextBlock Grid.Row="2" Text="Kết quả xem trước và nhật ký gỡ" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkSoft}" Margin="0,0,0,2"/>
 
-                    <!-- Inline Preview Output -->
-                    <Border Grid.Row="3" Background="{StaticResource Neutral50}" BorderBrush="{StaticResource Gray200}" BorderThickness="1" CornerRadius="6">
-                        <TextBox Text="{Binding PreviewLog, Mode=OneWay}" TextChanged="ScrollLogToEnd" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                 Padding="10" Background="Transparent" BorderThickness="0"
-                                 FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5" Foreground="{StaticResource Gray800}"/>
-                    </Border>
-
-                    <!-- 2-Step Action Buttons right inside Detail Card -->
-                    <Grid Grid.Row="4" Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Command="{Binding PreviewCommand}"
-                                Content="Bước 1 · Xem trước" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0"/>
-                        <Button Grid.Column="1" Command="{Binding ApplyCommand}"
-                                Content="Bước 2 · Gỡ ứng dụng…" Style="{StaticResource DangerBtn}" Margin="6,0,0,0"/>
+                        <!-- Inline Preview Output -->
+                        <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                            <TextBox Name="PreviewLogBox" Text="{Binding PreviewLog, Mode=OneWay}" TextChanged="ScrollLogToEnd" IsReadOnly="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto" Padding="10" Background="Transparent" BorderThickness="0"
+                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="12" Foreground="{StaticResource Ink}"/>
+                        </Border>
                     </Grid>
-                </Grid>
+                </ScrollViewer>
             </Border>
         </Grid>
     </Grid>

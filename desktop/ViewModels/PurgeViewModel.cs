@@ -9,6 +9,9 @@ namespace DonDia;
 public sealed class PurgeViewModel : PageViewModel
 {
     private readonly ScanSlot scan = new();
+    private readonly Func<string, DriveSpace?> readDrive;
+    private readonly PageAction previewAction;
+    private readonly PageAction[] repreviewSecondary;
     private bool loaded;
     private bool loading;
     private bool listEnabled = true;
@@ -17,21 +20,29 @@ public sealed class PurgeViewModel : PageViewModel
     private IReadOnlyList<ProjectItem> projects = Array.Empty<ProjectItem>();
     private ProjectItem? selected;
     private string? previewedPath;
+    private long? previewedBytes;
+    private DriveSpace? drive;
+    private IReadOnlyList<DiskSegment> segments = Array.Empty<DiskSegment>();
     private string searchText = "";
     private int sortIndex = PurgeCatalog.SortBySize;
     private string summaryCount = "Đang tìm thư mục build trong các dự án…";
     private string summarySize = "";
     private string? pathsWarning;
-    private string previewLog = "Chọn dự án rồi nhấn 'Bước 1 · Xem trước' để kiểm tra chi tiết trước khi xóa.";
+    private string previewLog = "Chọn dự án rồi nhấn 'Xem trước' để kiểm tra chi tiết trước khi xóa.";
 
-    public PurgeViewModel(IAppHost host) : base(host)
+    public PurgeViewModel(IAppHost host, Func<string, DriveSpace?>? readDrive = null) : base(host)
     {
+        this.readDrive = readDrive ?? DriveSpace.TryRead;
+
         RefreshCommand = Command(() => _ = LoadAsync(forceRefresh: true), () => !loading && !Gate.IsBusy);
         PathsCommand = Command(() => _ = Host.RunLoggedAsync(ToolCommand.Paths), () => !Gate.IsBusy);
         OpenFolderCommand = Command(() => Host.OpenInExplorer(selected!.Path, selectItem: false),
             () => selected != null && Directory.Exists(selected.Path));
         PreviewCommand = Command(() => _ = RunAsync(ToolCommand.PurgePreview), () => selected != null && !Gate.IsBusy);
         ApplyCommand = Command(Apply, () => selected != null && !Gate.IsBusy && previewedPath == selected.Path);
+
+        previewAction = new PageAction("Xem trước", PreviewCommand, ActionKind.Safe);
+        repreviewSecondary = new[] { new PageAction("Xem trước lại", PreviewCommand, ActionKind.Safe) };
     }
 
     public RelayCommand RefreshCommand { get; }
@@ -43,7 +54,16 @@ public sealed class PurgeViewModel : PageViewModel
 
     public IReadOnlyList<ProjectItem> Projects { get => projects; private set => Set(ref projects, value); }
     public int TotalCount => all.Count;
-    public bool IsLoading { get => loading; private set { if (Set(ref loading, value)) RefreshCommands(); } }
+    public bool IsLoading
+    {
+        get => loading;
+        private set
+        {
+            if (!Set(ref loading, value)) return;
+            RefreshCommands();
+            ActionsChanged();
+        }
+    }
     public bool IsListEnabled { get => listEnabled; private set => Set(ref listEnabled, value); }
     public bool ShowEmptyState { get => showEmpty; private set => Set(ref showEmpty, value); }
     public string SummaryCount { get => summaryCount; private set => Set(ref summaryCount, value); }
@@ -53,8 +73,64 @@ public sealed class PurgeViewModel : PageViewModel
     public string? PathsWarning { get => pathsWarning; private set { if (Set(ref pathsWarning, value)) Raise(nameof(HasPathsWarning)); } }
     public bool HasPathsWarning => pathsWarning != null;
 
+    public DriveSpace? Drive
+    {
+        get => drive;
+        private set
+        {
+            if (!Set(ref drive, value)) return;
+            Raise(nameof(HasDrive));
+            Raise(nameof(IsNearlyFull));
+            Raise(nameof(DriveUsedPrefix));
+            Raise(nameof(DriveUsedSize));
+            Raise(nameof(DriveFreeSize));
+            Raise(nameof(DriveTotalSize));
+            Raise(nameof(DriveUsedTooltip));
+        }
+    }
+
+    public IReadOnlyList<DiskSegment> Segments
+    {
+        get => segments;
+        private set => Set(ref segments, value);
+    }
+
+    public bool HasDrive => drive != null;
+    public bool IsNearlyFull => drive?.NearlyFull == true;
+    public string DriveUsedPrefix => drive == null ? "" : $"Ổ {drive.Name.TrimEnd('\\')} đang dùng ";
+    public string DriveUsedSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Used));
+    public string DriveFreeSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Free));
+    public string DriveTotalSize => drive == null ? "" : FormatDriveSize(Math.Max(0L, drive.Total));
+    public string DriveUsedTooltip => drive == null ? "" : $"{DriveUsedPrefix}{DriveUsedSize}";
+
     public string SearchText { get => searchText; set { if (Set(ref searchText, value ?? "")) ApplyFilter(); } }
     public int SortIndex { get => sortIndex; set { if (Set(ref sortIndex, value)) ApplyFilter(); } }
+
+    private bool IsSelectedPreviewed => selected != null && previewedPath == selected.Path;
+
+    public override PageAction? PrimaryAction
+    {
+        get
+        {
+            if (selected == null) return null;
+            if (!IsSelectedPreviewed) return previewAction;
+            var label = previewedBytes is > 0L
+                ? $"Xóa {Format.Bytes(previewedBytes.Value)}…"
+                : "Xóa thư mục build…";
+            return new PageAction(label, ApplyCommand, ActionKind.Danger);
+        }
+    }
+
+    public override IReadOnlyList<PageAction> SecondaryActions =>
+        IsSelectedPreviewed ? repreviewSecondary : Array.Empty<PageAction>();
+
+    public override string? ActionHint => selected switch
+    {
+        null when loading => "Đang quét…",
+        null => "Chọn một dự án ở danh sách",
+        _ when IsSelectedPreviewed => $"Đã xem trước {selected.Name}",
+        _ => "Xem trước không thay đổi gì trên máy"
+    };
 
     public ProjectItem? SelectedProject
     {
@@ -65,13 +141,15 @@ public sealed class PurgeViewModel : PageViewModel
             Raise(nameof(DetailName));
             Raise(nameof(DetailPath));
             Raise(nameof(Artifacts));
+            RefreshDrive();
             RefreshCommands();
+            ActionsChanged();
             if (value != null && previewedPath != value.Path && !Gate.IsBusy)
-                PreviewLog = $"Nhấn 'Bước 1 · Xem trước' để kiểm tra chi tiết trước khi xóa {value.ArtifactCount} thư mục build của {value.Name}.";
+                PreviewLog = $"Nhấn 'Xem trước' để kiểm tra chi tiết trước khi xóa {value.ArtifactCount} thư mục build của {value.Name}.";
         }
     }
 
-    public string DetailName => selected == null ? "Chọn một dự án" : $"{selected.Name}  ({selected.TotalSizeText})";
+    public string DetailName => selected == null ? "Chọn một dự án" : $"{selected.Name} ({selected.TotalSizeText})";
     public string DetailPath => selected?.Path ?? "Nhấp vào dự án bên trái để xem các thư mục build/cache sẽ bị xóa.";
     public IReadOnlyList<ArtifactItem>? Artifacts => selected?.Artifacts;
 
@@ -88,10 +166,27 @@ public sealed class PurgeViewModel : PageViewModel
         IsLoading = false;
     }
 
+    internal void MarkPreviewed(string id, long? previewedBytes = null)
+    {
+        previewedPath = id;
+        this.previewedBytes = previewedBytes is > 0L ? previewedBytes : null;
+        RefreshCommands();
+        ActionsChanged();
+    }
+
+    private void ClearPreview()
+    {
+        previewedPath = null;
+        previewedBytes = null;
+    }
+
     private async Task LoadAsync(bool forceRefresh)
     {
         int scanId = scan.Begin();
+        ClearPreview();
         IsLoading = true;
+        RefreshCommands();
+        ActionsChanged();
         ShowEmptyState = false;
         PathsWarning = null;
         if (forceRefresh || !loaded)
@@ -161,8 +256,10 @@ public sealed class PurgeViewModel : PageViewModel
     internal void LoadJson(string json)
     {
         all = PurgeCatalog.Parse(json);
-        previewedPath = null;
+        ClearPreview();
         ApplyFilter();
+        RefreshCommands();
+        ActionsChanged();
     }
 
     private void ApplyFilter()
@@ -171,28 +268,37 @@ public sealed class PurgeViewModel : PageViewModel
         if (loading) return;
         var list = PurgeCatalog.Filter(all, searchText, sortIndex);
         Projects = list;
+        if (selected != null && !list.Contains(selected))
+            SelectedProject = null;
         ShowEmptyState = list.Count == 0;
         long totalBytes = list.Sum(p => p.TotalSizeKb) * 1024L;
         SummaryCount = list.Count == all.Count
             ? $"{list.Count} dự án có thể dọn"
             : $"Hiển thị {list.Count} / {all.Count} dự án";
-        SummarySize = totalBytes > 0 ? $"·  Có thể giải phóng {Format.Bytes(totalBytes)}" : "";
+        SummarySize = totalBytes > 0 ? $"Có thể giải phóng {Format.Bytes(totalBytes)}" : "";
         Raise(nameof(TotalCount));
+        RefreshCommands();
+        ActionsChanged();
     }
 
     private void Apply()
     {
-        if (selected is not { } proj) return;
-        if (!Host.Confirm($"Xóa vĩnh viễn {proj.ArtifactCount} thư mục build ({proj.TotalSizeText}) trong dự án '{proj.Name}'?")) return;
-        _ = RunAsync(ToolCommand.PurgeApply);
+        if (selected is not { } proj || previewedPath != proj.Path || Gate.IsBusy) return;
+        var size = previewedBytes is > 0L ? $" ({Format.Bytes(previewedBytes.Value)})" : "";
+        if (!Host.Confirm($"Xóa vĩnh viễn các thư mục build{size} trong dự án '{proj.Name}'?")) return;
+        _ = RunAsync(ToolCommand.PurgeApply, proj);
     }
 
-    private async Task RunAsync(string command)
+    private async Task RunAsync(string command, ProjectItem? target = null)
     {
-        if (selected is not { } proj) return;
+        var proj = target ?? selected;
+        if (proj == null) return;
         bool isApply = command == ToolCommand.PurgeApply;
         if (!Gate.TryEnter(cancellable: !isApply, lockNavigation: isApply)) return;
         IsListEnabled = !isApply;
+        ClearPreview();
+        RefreshCommands();
+        ActionsChanged();
 
         PreviewLog = (isApply ? $"Đang xóa thư mục build của {proj.Name}…" : $"Đang xem trước dọn dự án {proj.Name}…") + Environment.NewLine;
         Host.Report(isApply ? $"Đang dọn dự án {proj.Name}…" : $"Đang xem trước {proj.Name}…", StatusKind.Busy);
@@ -214,14 +320,15 @@ public sealed class PurgeViewModel : PageViewModel
             ok &= CliOutcome.OperationSucceeded(resultLine, preview: !isApply);
             if (!isApply && ok)
             {
-                previewedPath = proj.Path;
-                Host.Report($"Đã xem trước '{proj.Name}'. Bạn có thể bấm Bước 2 · Xóa thư mục build.", StatusKind.Success);
+                MarkPreviewed(proj.Path, CliOutcome.FreedBytes(resultLine));
+                Host.Report($"Đã xem trước {proj.Name}.", StatusKind.Success);
             }
             else if (isApply && ok)
             {
-                previewedPath = null;
+                ClearPreview();
                 all.RemoveAll(p => p.Path == proj.Path);
                 ApplyFilter();
+                RefreshDrive();
                 Host.DiskChanged();
                 PreviewLog += Environment.NewLine + $"✓ Đã dọn sạch thư mục build của '{proj.Name}'.";
                 Host.Report($"Đã dọn dự án '{proj.Name}' thành công.", StatusKind.Success);
@@ -238,8 +345,61 @@ public sealed class PurgeViewModel : PageViewModel
         }
         finally
         {
+            if (isApply) RefreshDrive();
             IsListEnabled = true;
             Gate.Exit();
         }
+    }
+
+    private void RefreshDrive()
+    {
+        Drive = selected == null ? null : readDrive(selected.Path);
+        Segments = BuildSegments(selected);
+    }
+
+    private static IReadOnlyList<DiskSegment> BuildSegments(ProjectItem? project)
+    {
+        if (project == null || project.Artifacts.Count == 0)
+            return Array.Empty<DiskSegment>();
+
+        var ordered = project.Artifacts
+            .Where(a => a.SizeKb > 0)
+            .OrderByDescending(a => a.SizeKb)
+            .ToList();
+
+        if (ordered.Count == 0)
+            return Array.Empty<DiskSegment>();
+
+        if (ordered.Count <= 8)
+        {
+            return ordered
+                .Select(a => new DiskSegment(a.RelativePath, ToBytes(a.SizeKb), Selected: true))
+                .ToList();
+        }
+
+        var result = new List<DiskSegment>(8);
+        for (int i = 0; i < 7; i++)
+            result.Add(new DiskSegment(ordered[i].RelativePath, ToBytes(ordered[i].SizeKb), Selected: true));
+
+        long otherBytes = 0L;
+        int otherCount = ordered.Count - 7;
+        for (int i = 7; i < ordered.Count; i++)
+            otherBytes = AddBytes(otherBytes, ToBytes(ordered[i].SizeKb));
+
+        result.Add(new DiskSegment($"Khác ({otherCount})", otherBytes, Selected: true));
+        return result;
+    }
+
+    private static long ToBytes(long sizeKb) =>
+        sizeKb <= 0 ? 0L : (sizeKb >= long.MaxValue / 1024L ? long.MaxValue : sizeKb * 1024L);
+
+    private static long AddBytes(long current, long add) =>
+        add <= 0 ? current : (add >= long.MaxValue - current ? long.MaxValue : current + add);
+
+    private static string FormatDriveSize(long bytes)
+    {
+        const double GB = 1073741824d;
+        if (bytes >= 10L * 1073741824L) return $"{bytes / GB:N0} GB";
+        return Format.Bytes(bytes);
     }
 }

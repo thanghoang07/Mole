@@ -38,7 +38,7 @@ internal static class UninstallCatalog
             Version = string.IsNullOrWhiteSpace(r.ver) ? "—" : r.ver,
             PublisherLine = string.IsNullOrWhiteSpace(r.pub)
                 ? (string.IsNullOrWhiteSpace(r.ver) ? "Không rõ nhà phát hành" : $"Phiên bản {r.ver}")
-                : (string.IsNullOrWhiteSpace(r.ver) ? r.pub : $"{r.pub}  ·  v{r.ver}"),
+                : (string.IsNullOrWhiteSpace(r.ver) ? r.pub : $"{r.pub}, v{r.ver}"),
             IsStore = r.isStore,
             SourceLabel = r.isStore ? "Store" : "Desktop",
             BadgeBg = r.isStore ? Palette.Blue50 : Palette.Gray100,

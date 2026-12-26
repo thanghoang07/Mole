@@ -12,11 +12,16 @@ internal sealed class FakeHost : IAppHost
     public TaskGate Gate { get; } = new();
     public List<(string Message, StatusKind Kind)> Reports { get; } = new();
     public List<string> Logged { get; } = new();
+    public List<string> Confirms { get; } = new();
     public bool ConfirmAnswer { get; set; }
     public string? Shown { get; private set; }
 
     public void Report(string message, StatusKind kind) => Reports.Add((message, kind));
-    public bool Confirm(string message) => ConfirmAnswer;
+    public bool Confirm(string message)
+    {
+        Confirms.Add(message);
+        return ConfirmAnswer;
+    }
     public string? PickFolder(string title) => null;
     public void OpenInExplorer(string path, bool selectItem) { }
     public void DiskChanged() { }
@@ -109,10 +114,115 @@ public class UninstallViewModelTests
         Assert.False(vm.PreviewCommand.CanExecute(null));
         Assert.False(vm.RefreshCommand.CanExecute(null));
     }
+
+    [Fact]
+    public void StateTableMatchesEverySelectionAndPreviewState()
+    {
+        var vm = new UninstallViewModel(new FakeHost());
+        var isLoading = typeof(UninstallViewModel).GetProperty(nameof(UninstallViewModel.IsLoading))!;
+
+        // Loading, nothing selected
+        isLoading.SetValue(vm, true);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Đang quét…", vm.ActionHint);
+
+        // Loaded, nothing selected
+        isLoading.SetValue(vm, false);
+        vm.LoadJson("""
+            [
+              {"id":"reg:A","name":"Alpha","publisher":"Acme","version":"1","source":"Registry","size_kb":10,"size_text":"10 KB","method":"msiexec"},
+              {"id":"pkg:B_1","name":"Bravo","publisher":"Contoso","version":"2","source":"","size_kb":1000,"size_text":"1 MB","method":"Remove-AppxPackage"},
+              {"id":"reg:Z","name":"ZeroApp","publisher":"Acme","version":"1","source":"Registry","size_kb":0,"size_text":"","method":"msiexec"}
+            ]
+            """);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Chọn một ứng dụng ở danh sách", vm.ActionHint);
+        Assert.DoesNotContain("·", vm.SummarySize);
+        Assert.DoesNotContain("Bước 1", vm.PreviewLog);
+
+        // Selected, not previewed
+        var alpha = vm.Apps.Single(a => a.Name == "Alpha");
+        var bravo = vm.Apps.Single(a => a.Name == "Bravo");
+        var zero = vm.Apps.Single(a => a.Name == "ZeroApp");
+        vm.SelectedApp = alpha;
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Xem trước không thay đổi gì trên máy", vm.ActionHint);
+        Assert.DoesNotContain("Bước 1", vm.PreviewLog);
+
+        // Previewed the selected item
+        vm.MarkPreviewed(alpha.Id);
+        Assert.Equal(new PageAction("Gỡ Alpha…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Same(vm.ApplyCommand, vm.PrimaryAction!.Command);
+        Assert.Equal(new PageAction("Xem trước lại", vm.PreviewCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã xem trước Alpha", vm.ActionHint);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+
+        // Zero-size app still gets a sensible danger label
+        vm.SelectedApp = zero;
+        vm.MarkPreviewed(zero.Id);
+        Assert.Equal(new PageAction("Gỡ ZeroApp…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+
+        // A late preview of Alpha after selecting Bravo leaves Bravo on "Xem trước"
+        vm.SelectedApp = bravo;
+        vm.MarkPreviewed(alpha.Id);
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // LoadJson clears preview and notifies action properties
+        vm.SelectedApp = alpha;
+        Assert.Equal(ActionKind.Danger, vm.PrimaryAction!.Kind);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.LoadJson(Apps);
+        Assert.Contains(nameof(PageViewModel.PrimaryAction), changed);
+        Assert.Contains(nameof(PageViewModel.ActionHint), changed);
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ChoosingAnotherItemGoesBackToPreview()
+    {
+        var vm = new UninstallViewModel(new FakeHost());
+        vm.LoadJson(Apps);
+        var alpha = vm.Apps.Single(a => a.Name == "Alpha");
+        var bravo = vm.Apps.Single(a => a.Name == "Bravo");
+
+        vm.SelectedApp = alpha;
+        vm.MarkPreviewed(alpha.Id);
+        Assert.Equal(new PageAction("Gỡ Alpha…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+
+        vm.SelectedApp = bravo;
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Xem trước không thay đổi gì trên máy", vm.ActionHint);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        vm.SelectedApp = alpha;
+        Assert.Equal(new PageAction("Gỡ Alpha…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Xem trước lại", vm.PreviewCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã xem trước Alpha", vm.ActionHint);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+    }
 }
 
 public class PurgeViewModelTests
 {
+    private const string SampleProjects = """
+        [
+          {"path":"D:\\src\\Alpha","display_path":"D:\\src\\Alpha","total_size_kb":191488,"total_size":"187 MB","artifact_count":2,
+           "artifacts":[{"path":"D:\\src\\Alpha\\node_modules","size_kb":150000,"size_text":"146.5 MB"},{"path":"D:\\src\\Alpha\\dist","size_kb":41488,"size_text":"40.5 MB"}]},
+          {"path":"D:\\src\\Bravo","display_path":"D:\\src\\Bravo","total_size_kb":1024,"total_size":"1 MB","artifact_count":1,
+           "artifacts":[{"path":"D:\\src\\Bravo\\target","size_kb":1024,"size_text":"1 MB"}]},
+          {"path":"D:\\src\\EmptySize","display_path":"D:\\src\\EmptySize","total_size_kb":0,"total_size":"","artifact_count":1,
+           "artifacts":[{"path":"D:\\src\\EmptySize\\dist","size_kb":0,"size_text":"0 B"}]}
+        ]
+        """;
+
     [Fact]
     public void EmptyScanShowsTheEmptyState()
     {
@@ -142,6 +252,228 @@ public class PurgeViewModelTests
         var vm = new PurgeViewModel(host);
         vm.PathsCommand.Execute(null);
         Assert.Equal(new[] { ToolCommand.Paths }, host.Logged);
+    }
+
+    [Fact]
+    public void StateTableMatchesEverySelectionAndPreviewState()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var vm = new PurgeViewModel(new FakeHost(), _ => null);
+        var isLoading = typeof(PurgeViewModel).GetProperty(nameof(PurgeViewModel.IsLoading))!;
+
+        // Loading, nothing selected
+        isLoading.SetValue(vm, true);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Đang quét…", vm.ActionHint);
+
+        // Loaded, nothing selected
+        isLoading.SetValue(vm, false);
+        vm.LoadJson(SampleProjects);
+        Assert.Null(vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Chọn một dự án ở danh sách", vm.ActionHint);
+        Assert.DoesNotContain("·", vm.SummarySize);
+        Assert.DoesNotContain("Bước 1", vm.PreviewLog);
+
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha");
+        var bravo = vm.Projects.Single(p => p.Name == "Bravo");
+        var zero = vm.Projects.Single(p => p.Name == "EmptySize");
+
+        // Selected, not previewed
+        vm.SelectedProject = alpha;
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Xem trước không thay đổi gì trên máy", vm.ActionHint);
+        Assert.DoesNotContain("Bước 1", vm.PreviewLog);
+
+        // Previewed the selected project (187,0 MB from preview)
+        vm.MarkPreviewed(alpha.Path, 187L * 1024 * 1024);
+        Assert.Equal(new PageAction("Xóa 187,0 MB…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Same(vm.ApplyCommand, vm.PrimaryAction!.Command);
+        Assert.Equal(new PageAction("Xem trước lại", vm.PreviewCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã xem trước Alpha", vm.ActionHint);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+
+        // Zero or absent preview size uses fallback label (never falls back to scan size)
+        vm.MarkPreviewed(alpha.Path, null);
+        Assert.Equal(new PageAction("Xóa thư mục build…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        vm.SelectedProject = zero;
+        vm.MarkPreviewed(zero.Path, 0L);
+        Assert.Equal(new PageAction("Xóa thư mục build…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+
+        // Late preview of Alpha after selecting Bravo leaves Bravo on "Xem trước"
+        vm.SelectedProject = bravo;
+        vm.MarkPreviewed(alpha.Path, 187L * 1024 * 1024);
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        // LoadJson clears preview and notifies action properties
+        vm.SelectedProject = alpha;
+        Assert.Equal(ActionKind.Danger, vm.PrimaryAction!.Kind);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        vm.LoadJson(SampleProjects);
+        Assert.Contains(nameof(PageViewModel.PrimaryAction), changed);
+        Assert.Contains(nameof(PageViewModel.ActionHint), changed);
+        Assert.Null(vm.PrimaryAction);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ChoosingAnotherItemGoesBackToPreview()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var vm = new PurgeViewModel(new FakeHost(), _ => null);
+        vm.LoadJson(SampleProjects);
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha");
+        var bravo = vm.Projects.Single(p => p.Name == "Bravo");
+
+        vm.SelectedProject = alpha;
+        vm.MarkPreviewed(alpha.Path, 187L * 1024 * 1024);
+        Assert.Equal(new PageAction("Xóa 187,0 MB…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+
+        vm.SelectedProject = bravo;
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+        Assert.Empty(vm.SecondaryActions);
+        Assert.Equal("Xem trước không thay đổi gì trên máy", vm.ActionHint);
+        Assert.False(vm.ApplyCommand.CanExecute(null));
+
+        vm.SelectedProject = alpha;
+        Assert.Equal(new PageAction("Xóa 187,0 MB…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        Assert.Equal(new PageAction("Xem trước lại", vm.PreviewCommand, ActionKind.Safe), Assert.Single(vm.SecondaryActions));
+        Assert.Equal("Đã xem trước Alpha", vm.ActionHint);
+        Assert.True(vm.ApplyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ButtonAndConfirmDialogUsePreviewSizeNotScanSize()
+    {
+        using var _ = new CultureScope("vi-VN");
+        var host = new FakeHost { ConfirmAnswer = false };
+        var vm = new PurgeViewModel(host, _ => null);
+        vm.LoadJson(SampleProjects);
+        var alpha = vm.Projects.Single(p => p.Name == "Alpha"); // scan size is 187,0 MB (191488 KB)
+
+        vm.SelectedProject = alpha;
+        vm.MarkPreviewed(alpha.Path, 42L * 1024 * 1024); // preview measured 42,0 MB instead of 187,0 MB
+
+        Assert.Equal(new PageAction("Xóa 42,0 MB…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        vm.ApplyCommand.Execute(null);
+        Assert.Equal("Xóa vĩnh viễn các thư mục build (42,0 MB) trong dự án 'Alpha'?", Assert.Single(host.Confirms));
+
+        // When preview reports no size (null or 0), both button and dialog omit size and never fall back to scan size
+        vm.MarkPreviewed(alpha.Path, null);
+        Assert.Equal(new PageAction("Xóa thư mục build…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        vm.ApplyCommand.Execute(null);
+        Assert.Equal("Xóa vĩnh viễn các thư mục build trong dự án 'Alpha'?", host.Confirms[^1]);
+
+        vm.MarkPreviewed(alpha.Path, 0L);
+        Assert.Equal(new PageAction("Xóa thư mục build…", vm.ApplyCommand, ActionKind.Danger), vm.PrimaryAction);
+        vm.ApplyCommand.Execute(null);
+        Assert.Equal("Xóa vĩnh viễn các thư mục build trong dự án 'Alpha'?", host.Confirms[^1]);
+    }
+
+    [Fact]
+    public void SelectedProjectFillsTheBar()
+    {
+        const long gb = 1024L * 1024 * 1024;
+        var expectedDrive = new DriveSpace("D:", Total: 500L * gb, Free: 120L * gb);
+        string? requestedPath = null;
+        var vm = new PurgeViewModel(new FakeHost(), path =>
+        {
+            requestedPath = path;
+            return expectedDrive;
+        });
+
+        var tenArtifacts = string.Join(",", Enumerable.Range(1, 10)
+            .Select(i => $$"""{"path":"D:\\src\\Many\\dir{{i}}","size_kb":{{i * 100}},"size_text":"{{i * 100}} KB"}"""));
+        var eightArtifacts = string.Join(",", Enumerable.Range(1, 8)
+            .Select(i => $$"""{"path":"D:\\src\\Eight\\dir{{i}}","size_kb":{{i * 100}},"size_text":"{{i * 100}} KB"}"""));
+        vm.LoadJson($$"""
+            [
+              {"path":"D:\\src\\Small","total_size_kb":450,"artifacts":[
+                {"path":"D:\\src\\Small\\a50","size_kb":50,"size_text":"50 KB"},
+                {"path":"D:\\src\\Small\\a300","size_kb":300,"size_text":"300 KB"},
+                {"path":"D:\\src\\Small\\a100","size_kb":100,"size_text":"100 KB"}
+              ]},
+              {"path":"D:\\src\\Eight","total_size_kb":3600,"artifacts":[{{eightArtifacts}}]},
+              {"path":"D:\\src\\Many","total_size_kb":5500,"artifacts":[{{tenArtifacts}}]}
+            ]
+            """);
+
+        // 3 artifacts: largest first, Bytes == SizeKb * 1024, Selected == true
+        var small = vm.Projects.Single(p => p.Name == "Small");
+        vm.SelectedProject = small;
+        Assert.Equal(small.Path, requestedPath);
+        Assert.True(vm.HasDrive);
+        Assert.Equal(expectedDrive, vm.Drive);
+        Assert.Equal(new[]
+        {
+            new DiskSegment("a300", 300L * 1024, Selected: true),
+            new DiskSegment("a100", 100L * 1024, Selected: true),
+            new DiskSegment("a50", 50L * 1024, Selected: true),
+        }, vm.Segments);
+
+        // Exactly 8 artifacts: keeps all 8 without collapsing
+        vm.SelectedProject = vm.Projects.Single(p => p.Name == "Eight");
+        Assert.Equal(8, vm.Segments.Count);
+        Assert.DoesNotContain(vm.Segments, s => s.Label.StartsWith("Khác", StringComparison.Ordinal));
+        Assert.All(vm.Segments, s => Assert.True(s.Selected));
+
+        // 10 artifacts (> 8): keeps 7 largest and collapses the remaining 3 into "Khác (3)"
+        vm.SelectedProject = vm.Projects.Single(p => p.Name == "Many");
+        Assert.Equal(8, vm.Segments.Count);
+        Assert.Equal(new[]
+        {
+            new DiskSegment("dir10", 1000L * 1024, Selected: true),
+            new DiskSegment("dir9", 900L * 1024, Selected: true),
+            new DiskSegment("dir8", 800L * 1024, Selected: true),
+            new DiskSegment("dir7", 700L * 1024, Selected: true),
+            new DiskSegment("dir6", 600L * 1024, Selected: true),
+            new DiskSegment("dir5", 500L * 1024, Selected: true),
+            new DiskSegment("dir4", 400L * 1024, Selected: true),
+            new DiskSegment("Khác (3)", (300L + 200L + 100L) * 1024, Selected: true),
+        }, vm.Segments);
+    }
+
+    [Fact]
+    public void NoDriveInfoHidesTheBar()
+    {
+        var vm = new PurgeViewModel(new FakeHost(), _ => null);
+        vm.LoadJson(SampleProjects);
+
+        // Nothing selected -> HasDrive is false
+        Assert.False(vm.HasDrive);
+        Assert.Null(vm.Drive);
+        Assert.Empty(vm.Segments);
+
+        // Selected project whose drive cannot be read (e.g. UNC share) -> HasDrive stays false, preview still works
+        vm.SelectedProject = vm.Projects[0];
+        Assert.False(vm.HasDrive);
+        Assert.Null(vm.Drive);
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+        Assert.Equal(new PageAction("Xem trước", vm.PreviewCommand, ActionKind.Safe), vm.PrimaryAction);
+
+        // Local drive: HasDrive is false before selection, true when selected, false when cleared
+        var local = new PurgeViewModel(new FakeHost(), _ => new DriveSpace("D:", Total: 1000, Free: 200));
+        local.LoadJson(SampleProjects);
+        Assert.False(local.HasDrive);
+        local.SelectedProject = local.Projects[0];
+        Assert.True(local.HasDrive);
+        local.SelectedProject = null;
+        Assert.False(local.HasDrive);
+        Assert.Empty(local.Segments);
+
+        // Zero-total drive does not throw
+        var zeroDrive = new PurgeViewModel(new FakeHost(), _ => new DriveSpace("E:", Total: 0, Free: 0));
+        zeroDrive.LoadJson(SampleProjects);
+        zeroDrive.SelectedProject = zeroDrive.Projects[0];
+        Assert.True(zeroDrive.HasDrive);
+        Assert.Equal("0 B", zeroDrive.DriveTotalSize);
+        Assert.Equal("0 B", zeroDrive.DriveUsedSize);
+        Assert.Equal("0 B", zeroDrive.DriveFreeSize);
     }
 }
 

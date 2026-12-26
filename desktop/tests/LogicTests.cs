@@ -110,7 +110,7 @@ public class UninstallCatalogTests
         Assert.Equal(3, apps.Count);
         var foo = apps.Single(a => a.Name == "Foo");
         Assert.True(foo.IsStore);
-        Assert.Equal("Contoso  ·  v1.0", foo.PublisherLine);
+        Assert.Equal("Contoso, v1.0", foo.PublisherLine);
         Assert.Equal(100, foo.SizePercent);
         Assert.Equal(3, apps.Single(a => a.Name == "alpha").SizePercent); // floor for tiny apps
     }

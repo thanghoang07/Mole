@@ -270,7 +270,7 @@
     <!-- Row of the uninstall and purge master lists -->
     <Style x:Key="MasterListItem" TargetType="ListBoxItem">
         <Setter Property="Padding" Value="12,9"/>
-        <Setter Property="BorderBrush" Value="{StaticResource Gray100}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
         <Setter Property="BorderThickness" Value="0,0,0,1"/>
         <Setter Property="Background" Value="White"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -286,10 +286,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Gray50}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Canvas}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Emerald50}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{StaticResource Free}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

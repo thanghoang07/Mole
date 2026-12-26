@@ -264,6 +264,268 @@ public class ViewSmokeTests
         }
     });
 
+    [Fact]
+    public void UninstallPageRendersStatesAt880And680() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        const string sampleApps = """
+            [
+              {"id":"reg:A","name":"Alpha Studio Professional Edition With A Very Long Name","publisher":"Acme Software Corporation International","version":"2026.4.1","source":"Registry","size_kb":1250000,"size_text":"1,19 GB","method":"msiexec /x {12345678-90AB-CDEF-1234-567890ABCDEF}"},
+              {"id":"pkg:B_1","name":"Bravo","publisher":"Contoso","version":"2.1","source":"Microsoft Store","size_kb":420000,"size_text":"410,2 MB","method":"Remove-AppxPackage"},
+              {"id":"reg:C","name":"Charlie","publisher":"Example","version":"1.0","source":"Registry","size_kb":18432,"size_text":"18,0 MB","method":"uninstall.exe"}
+            ]
+            """;
+
+        UninstallViewModel BaseModel()
+        {
+            var vm = new UninstallViewModel(new FakeHost());
+            vm.LoadJson(sampleApps);
+            return vm;
+        }
+
+        var states = new (string Name, Func<UninstallViewModel> Build)[]
+        {
+            ("None", BaseModel),
+            ("Selected", () =>
+            {
+                var vm = BaseModel();
+                vm.SelectedApp = vm.Apps[0];
+                return vm;
+            }),
+            ("Previewed", () =>
+            {
+                var vm = BaseModel();
+                vm.SelectedApp = vm.Apps[0];
+                vm.MarkPreviewed(vm.Apps[0].Id);
+                return vm;
+            }),
+        };
+
+        var sizes = new[] { (Width: 880, Height: 640), (Width: 680, Height: 480) };
+        foreach (var (name, build) in states)
+        {
+            foreach (var (width, height) in sizes)
+            {
+                var view = new UninstallPage { DataContext = build() };
+                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var window = new Window
+                {
+                    Content = host,
+                    Width = width,
+                    Height = height,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    Left = -20000
+                };
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(width, host.ActualWidth);
+                    Assert.Equal(height, host.ActualHeight);
+                    var logBox = Assert.IsType<TextBox>(view.FindName("PreviewLogBox"));
+                    Assert.True(logBox.ActualHeight >= 90d, $"UninstallPage {name} {width}x{height} PreviewLog height was {logBox.ActualHeight}");
+                    if (snapshotDir != null)
+                    {
+                        Directory.CreateDirectory(snapshotDir);
+                        Snapshot(host, Path.Combine(snapshotDir, $"UninstallPage-{name}-{width}x{height}.png"));
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        }
+    });
+
+    [Fact]
+    public void PurgePageRendersStatesAt880And680() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("D:", 500L * gb, 92L * gb);
+        const string sampleProjects = """
+            [
+              {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend","display_path":"~\\Workspace\\alpha-enterprise-monorepo-frontend","total_size_kb":191488,"total_size":"187,0 MB","artifact_count":9,
+               "artifacts":[
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\node_modules","size_kb":80000,"size_text":"78,1 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\apps\\web\\.next","size_kb":32000,"size_text":"31,3 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\apps\\admin\\dist","size_kb":24000,"size_text":"23,4 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\packages\\ui\\dist","size_kb":18000,"size_text":"17,6 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\packages\\core\\build","size_kb":14000,"size_text":"13,7 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\.turbo","size_kb":10000,"size_text":"9,8 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\coverage","size_kb":7000,"size_text":"6,8 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\.cache","size_kb":4000,"size_text":"3,9 MB"},
+                 {"path":"D:\\Documents\\Workspace\\alpha-enterprise-monorepo-frontend\\tmp","size_kb":2488,"size_text":"2,4 MB"}
+               ]},
+              {"path":"D:\\Documents\\Workspace\\bravo-api","display_path":"~\\Workspace\\bravo-api","total_size_kb":48000,"total_size":"46,9 MB","artifact_count":2,
+               "artifacts":[
+                 {"path":"D:\\Documents\\Workspace\\bravo-api\\bin","size_kb":30000,"size_text":"29,3 MB"},
+                 {"path":"D:\\Documents\\Workspace\\bravo-api\\obj","size_kb":18000,"size_text":"17,6 MB"}
+               ]}
+            ]
+            """;
+
+        PurgeViewModel BaseModel()
+        {
+            var vm = new PurgeViewModel(new FakeHost(), _ => drive);
+            vm.LoadJson(sampleProjects);
+            return vm;
+        }
+
+        var states = new (string Name, Func<PurgeViewModel> Build)[]
+        {
+            ("None", BaseModel),
+            ("Selected", () =>
+            {
+                var vm = BaseModel();
+                vm.SelectedProject = vm.Projects[0];
+                return vm;
+            }),
+            ("Previewed", () =>
+            {
+                var vm = BaseModel();
+                vm.SelectedProject = vm.Projects[0];
+                vm.MarkPreviewed(vm.Projects[0].Path, 187L * 1024 * 1024);
+                return vm;
+            }),
+        };
+
+        var sizes = new[] { (Width: 880, Height: 640), (Width: 680, Height: 480) };
+        foreach (var (name, build) in states)
+        {
+            foreach (var (width, height) in sizes)
+            {
+                var model = build();
+                var view = new PurgePage { DataContext = model };
+                var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+                var window = new Window
+                {
+                    Content = host,
+                    Width = width,
+                    Height = height,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    Left = -20000
+                };
+                try
+                {
+                    window.Show();
+                    window.UpdateLayout();
+                    window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(width, host.ActualWidth);
+                    Assert.Equal(height, host.ActualHeight);
+                    var driveSection = Assert.IsType<Grid>(view.FindName("DriveSection"));
+                    Assert.Equal(Visibility.Visible, driveSection.Visibility);
+                    if (model.HasDrive) Assert.True(driveSection.ActualHeight > 0d, $"PurgePage {name} {width}x{height} should show the drive bar");
+                    else Assert.Equal(0d, driveSection.ActualHeight);
+                    var logBox = Assert.IsType<TextBox>(view.FindName("PreviewLogBox"));
+                    Assert.True(logBox.ActualHeight >= 90d, $"PurgePage {name} {width}x{height} PreviewLog height was {logBox.ActualHeight}");
+                    if (snapshotDir != null)
+                    {
+                        Directory.CreateDirectory(snapshotDir);
+                        Snapshot(host, Path.Combine(snapshotDir, $"PurgePage-{name}-{width}x{height}.png"));
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        }
+    });
+
+    [Fact]
+    public void UninstallAndPurgePagesKeepPreviewLogAt680x340() => RunSta(() =>
+    {
+        using var _ = new CultureScope("vi-VN");
+        var snapshotDir = Environment.GetEnvironmentVariable("DONDIA_SNAPSHOT_DIR");
+        const long gb = 1024L * 1024 * 1024;
+        var drive = new DriveSpace("D:", 500L * gb, 92L * gb);
+
+        var uninstall = new UninstallViewModel(new FakeHost());
+        uninstall.LoadJson("""
+            [
+              {"id":"reg:A","name":"Alpha Studio Professional","publisher":"Acme Corp","version":"2026.4","source":"Registry","size_kb":1250000,"size_text":"1,19 GB","method":"msiexec /x {12345678}"}
+            ]
+            """);
+        uninstall.SelectedApp = uninstall.Apps[0];
+
+        var purge = new PurgeViewModel(new FakeHost(), _ => drive);
+        purge.ApplyPathsReport("""{"config":"c","entries":["D:\\Projects","D:\\Missing"],"missing":["D:\\Missing"]}""");
+        purge.LoadJson("""
+            [
+              {"path":"D:\\Projects\\alpha-web","display_path":"~\\Projects\\alpha-web","total_size_kb":191488,"total_size":"187,0 MB","artifact_count":3,
+               "artifacts":[
+                 {"path":"D:\\Projects\\alpha-web\\node_modules","size_kb":150000,"size_text":"146,5 MB"},
+                 {"path":"D:\\Projects\\alpha-web\\dist","size_kb":30000,"size_text":"29,3 MB"},
+                 {"path":"D:\\Projects\\alpha-web\\.cache","size_kb":11488,"size_text":"11,2 MB"}
+               ]}
+            ]
+            """);
+        purge.SelectedProject = purge.Projects[0];
+        Assert.True(purge.HasDrive);
+        Assert.True(purge.HasPathsWarning);
+
+        var cases = new (string SnapshotName, UserControl View, bool CheckDriveHidden)[]
+        {
+            ("UninstallPage-Compact-680x340.png", new UninstallPage { DataContext = uninstall }, false),
+            ("PurgePage-Compact-680x340.png", new PurgePage { DataContext = purge }, true),
+        };
+
+        foreach (var (snapshotName, view, checkDriveHidden) in cases)
+        {
+            var host = new Border { Background = Palette.Canvas, Padding = new Thickness(24, 16, 24, 12), Child = view };
+            var window = new Window
+            {
+                Content = host,
+                Width = 680,
+                Height = 340,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                Left = -20000
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Assert.Equal(680d, host.ActualWidth);
+                Assert.Equal(340d, host.ActualHeight);
+
+                var logBox = Assert.IsType<TextBox>(view.FindName("PreviewLogBox"));
+                Assert.True(logBox.ActualHeight >= 90d, $"{snapshotName} PreviewLog height was {logBox.ActualHeight}");
+
+                if (checkDriveHidden)
+                {
+                    var driveSection = Assert.IsType<Grid>(view.FindName("DriveSection"));
+                    Assert.Equal(Visibility.Collapsed, driveSection.Visibility);
+                    Assert.Equal(0d, driveSection.ActualHeight);
+                }
+
+                if (snapshotDir != null)
+                {
+                    Directory.CreateDirectory(snapshotDir);
+                    Snapshot(host, Path.Combine(snapshotDir, snapshotName));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+    });
+
     /// <summary>Runs body on an STA thread with the app's shared styles loaded.</summary>
     private static void RunSta(Action body)
     {

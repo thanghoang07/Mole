@@ -8,6 +8,8 @@ namespace DonDia;
 public sealed class UninstallViewModel : PageViewModel
 {
     private readonly ScanSlot scan = new();
+    private readonly PageAction previewAction;
+    private readonly PageAction[] repreviewSecondary;
     private bool loaded;
     private bool loading;
     private bool listEnabled = true;
@@ -20,13 +22,16 @@ public sealed class UninstallViewModel : PageViewModel
     private int sortIndex = UninstallCatalog.SortBySize;
     private string summaryCount = "Đang tải danh sách ứng dụng…";
     private string summarySize = "";
-    private string previewLog = "Chọn ứng dụng rồi nhấn 'Bước 1 · Xem trước' để kiểm tra lệnh gỡ và các thư mục còn sót.";
+    private string previewLog = "Chọn ứng dụng rồi nhấn 'Xem trước' để kiểm tra lệnh gỡ và các thư mục còn sót.";
 
     public UninstallViewModel(IAppHost host) : base(host)
     {
         RefreshCommand = Command(() => _ = LoadAsync(forceRefresh: true), () => !loading && !Gate.IsBusy);
         PreviewCommand = Command(() => _ = RunAsync(ToolCommand.UninstallPreview), () => selected != null && !Gate.IsBusy);
         ApplyCommand = Command(Apply, () => selected != null && !Gate.IsBusy && previewedId == selected.Id);
+
+        previewAction = new PageAction("Xem trước", PreviewCommand, ActionKind.Safe);
+        repreviewSecondary = new[] { new PageAction("Xem trước lại", PreviewCommand, ActionKind.Safe) };
     }
 
     public RelayCommand RefreshCommand { get; }
@@ -36,7 +41,16 @@ public sealed class UninstallViewModel : PageViewModel
 
     public IReadOnlyList<AppItem> Apps { get => apps; private set => Set(ref apps, value); }
     public int TotalCount => all.Count;
-    public bool IsLoading { get => loading; private set { if (Set(ref loading, value)) RefreshCommands(); } }
+    public bool IsLoading
+    {
+        get => loading;
+        private set
+        {
+            if (!Set(ref loading, value)) return;
+            RefreshCommands();
+            ActionsChanged();
+        }
+    }
     public bool IsListEnabled { get => listEnabled; private set => Set(ref listEnabled, value); }
     public string SummaryCount { get => summaryCount; private set => Set(ref summaryCount, value); }
     public string SummarySize { get => summarySize; private set => Set(ref summarySize, value); }
@@ -46,6 +60,30 @@ public sealed class UninstallViewModel : PageViewModel
     public int SourceIndex { get => sourceIndex; set { if (Set(ref sourceIndex, value)) ApplyFilter(); } }
     public int SortIndex { get => sortIndex; set { if (Set(ref sortIndex, value)) ApplyFilter(); } }
 
+    private bool IsSelectedPreviewed => selected != null && previewedId == selected.Id;
+
+    public override PageAction? PrimaryAction
+    {
+        get
+        {
+            if (selected == null) return null;
+            if (!IsSelectedPreviewed) return previewAction;
+            var name = string.IsNullOrWhiteSpace(selected.Name) ? "ứng dụng" : selected.Name;
+            return new PageAction($"Gỡ {name}…", ApplyCommand, ActionKind.Danger);
+        }
+    }
+
+    public override IReadOnlyList<PageAction> SecondaryActions =>
+        IsSelectedPreviewed ? repreviewSecondary : Array.Empty<PageAction>();
+
+    public override string? ActionHint => selected switch
+    {
+        null when loading => "Đang quét…",
+        null => "Chọn một ứng dụng ở danh sách",
+        _ when IsSelectedPreviewed => $"Đã xem trước {selected.Name}",
+        _ => "Xem trước không thay đổi gì trên máy"
+    };
+
     public AppItem? SelectedApp
     {
         get => selected;
@@ -54,8 +92,9 @@ public sealed class UninstallViewModel : PageViewModel
             if (!Set(ref selected, value)) return;
             RaiseDetails();
             RefreshCommands();
+            ActionsChanged();
             if (value != null && previewedId != value.Id && !Gate.IsBusy)
-                PreviewLog = $"Nhấn 'Bước 1 · Xem trước' để kiểm tra trình gỡ và các thư mục còn sót của {value.Name}.";
+                PreviewLog = $"Nhấn 'Xem trước' để kiểm tra trình gỡ và các thư mục còn sót của {value.Name}.";
         }
     }
 
@@ -78,10 +117,20 @@ public sealed class UninstallViewModel : PageViewModel
         IsLoading = false;
     }
 
+    internal void MarkPreviewed(string id)
+    {
+        previewedId = id;
+        RefreshCommands();
+        ActionsChanged();
+    }
+
     private async Task LoadAsync(bool forceRefresh)
     {
         int loadId = scan.Begin();
+        previewedId = null;
         IsLoading = true;
+        RefreshCommands();
+        ActionsChanged();
         if (forceRefresh || !loaded)
         {
             SummaryCount = "Đang quét danh sách ứng dụng Windows…";
@@ -142,6 +191,8 @@ public sealed class UninstallViewModel : PageViewModel
         all = UninstallCatalog.Parse(json);
         previewedId = null;
         ApplyFilter();
+        RefreshCommands();
+        ActionsChanged();
     }
 
     private void ApplyFilter()
@@ -150,28 +201,36 @@ public sealed class UninstallViewModel : PageViewModel
         if (loading) return;
         var list = UninstallCatalog.Filter(all, searchText, sourceIndex, sortIndex);
         Apps = list;
+        if (selected != null && !list.Contains(selected))
+            SelectedApp = null;
         long totalBytes = list.Sum(a => a.SizeKb) * 1024L;
         SummaryCount = list.Count == all.Count
             ? $"{list.Count} ứng dụng đã cài"
             : $"Hiển thị {list.Count} / {all.Count} ứng dụng";
-        SummarySize = totalBytes > 0 ? $"·  Tổng dung lượng ước tính: {Format.Bytes(totalBytes)}" : "";
+        SummarySize = totalBytes > 0 ? $"Tổng dung lượng ước tính: {Format.Bytes(totalBytes)}" : "";
         Raise(nameof(TotalCount));
+        RefreshCommands();
+        ActionsChanged();
     }
 
     private void Apply()
     {
-        if (selected is not { } app) return;
+        if (selected is not { } app || previewedId != app.Id || Gate.IsBusy) return;
         if (!Host.Confirm($"Gỡ ứng dụng '{app.Name}' ({app.Method}) và xử lý thư mục còn sót?")) return;
-        _ = RunAsync(ToolCommand.UninstallApply);
+        _ = RunAsync(ToolCommand.UninstallApply, app);
     }
 
-    private async Task RunAsync(string command)
+    private async Task RunAsync(string command, AppItem? target = null)
     {
-        if (selected is not { } app) return;
+        var app = target ?? selected;
+        if (app == null) return;
         bool isApply = command == ToolCommand.UninstallApply;
         // Only a real uninstall locks the sidebar; a read-only preview lets the user browse.
         if (!Gate.TryEnter(cancellable: !isApply, lockNavigation: isApply)) return;
         IsListEnabled = !isApply;
+        previewedId = null;
+        RefreshCommands();
+        ActionsChanged();
 
         PreviewLog = (isApply ? $"Đang gỡ ứng dụng {app.Name}…" : $"Đang xem trước quá trình gỡ {app.Name}…") + Environment.NewLine;
         Host.Report(isApply ? $"Đang gỡ {app.Name}…" : $"Đang xem trước {app.Name}…", StatusKind.Busy);
@@ -193,8 +252,8 @@ public sealed class UninstallViewModel : PageViewModel
             ok &= CliOutcome.OperationSucceeded(resultLine, preview: !isApply);
             if (!isApply && ok)
             {
-                previewedId = app.Id;
-                Host.Report($"Đã xem trước '{app.Name}'. Bạn có thể bấm Bước 2 · Gỡ ứng dụng.", StatusKind.Success);
+                MarkPreviewed(app.Id);
+                Host.Report($"Đã xem trước {app.Name}.", StatusKind.Success);
             }
             else if (isApply && ok)
             {
