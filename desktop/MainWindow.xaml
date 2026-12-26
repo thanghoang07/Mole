@@ -46,6 +46,7 @@
                 <ListBox Name="Menu" Background="Transparent" BorderThickness="0" Margin="8,2"
                          ItemContainerStyle="{StaticResource NavItemStyle}"
                          ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="ChangePage" AutomationProperties.Name="Danh mục công cụ">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

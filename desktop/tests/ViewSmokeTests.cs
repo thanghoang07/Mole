@@ -59,6 +59,9 @@ public class ViewSmokeTests
         uninstall.LoadJson("""[{"id":"reg:A","name":"Alpha","size_kb":10,"size_text":"10 KB"}]""");
         var analyze = new AnalyzeViewModel(host);
         analyze.LoadJson("""{"path":"C:\\x","total_size":10,"entries":[{"name":"a","path":"C:\\x\\a","size":10,"is_dir":true}]}""");
+        var purge = new PurgeViewModel(host);
+        var issue = """{"path":"D:\\Documents\\project\\Library\\PackageCache\\nested","reason":"depth limit"}""";
+        purge.ApplyPathsReport("{\"entries\":[\"D:\\\\\"],\"missing\":[],\"scan_issues\":[" + string.Join(",", Enumerable.Repeat(issue, 12)) + "]}");
         var status = new StatusViewModel(host);
         status.ApplyJson("""{"host":"pc","cpu":{"usage":5},"memory":{"used_percent":40},"health_score":80,"disks":[{"mount":"C:","used_percent":50}],"network":[{"name":"eth"}],"top_processes":[{"pid":1,"name":"x"}]}""");
 
@@ -66,7 +69,7 @@ public class ViewSmokeTests
         {
             (new OverviewPage(), new OverviewViewModel(host)),
             (new UninstallPage(), uninstall),
-            (new PurgePage(), new PurgeViewModel(host)),
+            (new PurgePage(), purge),
             (new OptimizePage(), new OptimizeViewModel(host, isAdministrator: false)),
             (new AnalyzePage(), analyze),
             (new StatusPage(), status),

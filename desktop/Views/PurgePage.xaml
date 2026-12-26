@@ -24,8 +24,8 @@
                         <TextBlock Text="{Binding SummarySize}" FontSize="12.5" Foreground="{StaticResource Emerald600}" FontWeight="Medium" Margin="10,0,0,0"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
-                        <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Quét lại" AutomationProperties.Name="Quét lại" FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}"/>
+                        <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét" FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}"/>
+                        <Button Command="{Binding RefreshCommand}" Content="&#xE72C;  Quét lại" AutomationProperties.Name="Quét lại" FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}"/>
                     </StackPanel>
                 </Grid>
 
@@ -65,9 +65,9 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Amber700}"
                            VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBlock Grid.Column="1" Text="{Binding PathsWarning}" FontSize="12.5" Foreground="{StaticResource Amber800}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding PathsWarning}" ToolTip="{Binding PathsWarning}" MaxHeight="36" TextTrimming="CharacterEllipsis" FontSize="12.5" Foreground="{StaticResource Amber800}" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <Button Grid.Column="2" Command="{Binding PathsCommand}" Content="&#xE8B7;  Sửa thư mục quét" AutomationProperties.Name="Sửa thư mục quét"
-                        FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}" Margin="10,0,0,0"/>
+                        FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}" Margin="10,0,0,0"/>
             </Grid>
         </Border>
 
@@ -122,7 +122,7 @@
                         <TextBlock Text="Nếu mã nguồn của bạn nằm ngoài các thư mục mặc định, thêm đường dẫn vào danh sách thư mục quét."
                                    FontSize="12" Foreground="{StaticResource Gray500}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="320"/>
                         <Button Command="{Binding PathsCommand}" Content="&#xE8B7;  Thư mục quét" AutomationProperties.Name="Thư mục quét"
-                                FontFamily="Segoe Fluent Icons, Segoe UI" Style="{StaticResource SmallBtn}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                                FontFamily="Segoe UI, Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource SmallBtn}" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -188,13 +188,13 @@
                     <!-- 2-Step Buttons -->
                     <Grid Grid.Row="5" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="5*"/>
+                            <ColumnDefinition Width="6*"/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Command="{Binding PreviewCommand}"
                                 Content="Bước 1 · Xem trước" Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0"/>
                         <Button Grid.Column="1" Command="{Binding ApplyCommand}"
-                                Content="Bước 2 · Xóa thư mục build…" Style="{StaticResource DangerBtn}" Margin="6,0,0,0"/>
+                                Content="Bước 2 · Xóa thư mục build…" Style="{StaticResource DangerBtn}" Padding="8,0" Margin="6,0,0,0"/>
                     </Grid>
                 </Grid>
             </Border>
